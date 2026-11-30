@@ -24,7 +24,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 - `cargo run -p api` - Run the server
 - `cargo test -p api` - Run the route tests in `src/app.rs`
 - `cargo xtask dev-api` - Run the server with auto-reload (root workspace alias)
-- `docker build -t rust-ai-toolbench-api -f apps/api/Dockerfile .` - Build the production image (from the repo root)
+- `cargo docker-build-api` (`docker buildx build --platform linux/amd64 --load -t rust-ai-toolbench-api -f apps/api/Dockerfile .`) - Build the production image for Render's platform (from the repo root)
 
 ## Dependencies
 

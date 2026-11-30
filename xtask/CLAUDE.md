@@ -15,8 +15,8 @@ Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/confi
 | `cargo dev-cli [-- args]` | `cargo run -p cli -- args`                                           |
 | `cargo start`             | `build-all`, then release api (:8080) + `preview` (:4173) together   |
 | `cargo preview`           | serves `apps/web/dist/public` with SPA fallback, proxies `/api` + `/health` to :8080 |
-| `cargo docker-build-api`  | `docker build -t rust-ai-toolbench-api -f apps/api/Dockerfile .`     |
-| `cargo docker-start-api`  | `docker run --rm --init -p 8080:80 rust-ai-toolbench-api`            |
+| `cargo docker-build-api`  | `docker buildx build --platform linux/amd64 --load -t rust-ai-toolbench-api -f apps/api/Dockerfile .` (Render runs only linux/amd64; `buildx` so a missing plugin errors instead of falling back to the legacy builder) |
+| `cargo docker-start-api`  | `docker run --rm --init --platform linux/amd64 -p 8080:80 rust-ai-toolbench-api` |
 | `cargo lint-check`        | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo fmt --all -- --check` |
 | `cargo lint`              | `cargo clippy … --fix` + `cargo fmt --all`                            |
 | `cargo typecheck`         | `cargo check --workspace --all-targets` (plain alias, not xtask)     |

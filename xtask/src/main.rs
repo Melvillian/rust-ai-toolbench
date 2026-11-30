@@ -11,6 +11,8 @@ use xtask::preview;
 use xtask::process::{Spec, run, run_all, run_concurrently};
 
 const API_IMAGE: &str = "rust-ai-toolbench-api";
+/// The only platform Render builds and runs (it has no Arm hosts).
+const RENDER_PLATFORM: &str = "linux/amd64";
 const WEB_DEV_PORT: &str = "5173";
 
 #[derive(Debug, Parser)]
@@ -135,14 +137,38 @@ async fn main() -> anyhow::Result<()> {
         Task::DockerBuildApi => {
             run(&Spec::new(
                 "docker",
-                ["build", "-t", API_IMAGE, "-f", "apps/api/Dockerfile", "."],
+                // `buildx build` (not `build`): fails loudly if the buildx
+                // plugin is missing instead of silently falling back to the
+                // legacy non-BuildKit builder. Render only runs linux/amd64,
+                // so build that platform even on Apple silicon.
+                [
+                    "buildx",
+                    "build",
+                    "--platform",
+                    RENDER_PLATFORM,
+                    "--load",
+                    "-t",
+                    API_IMAGE,
+                    "-f",
+                    "apps/api/Dockerfile",
+                    ".",
+                ],
             ))
             .await
         }
         Task::DockerStartApi => {
             run(&Spec::new(
                 "docker",
-                ["run", "--rm", "--init", "-p", "8080:80", API_IMAGE],
+                [
+                    "run",
+                    "--rm",
+                    "--init",
+                    "--platform",
+                    RENDER_PLATFORM,
+                    "-p",
+                    "8080:80",
+                    API_IMAGE,
+                ],
             ))
             .await
         }

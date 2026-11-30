@@ -73,7 +73,12 @@ Static-site notes:
   `buildCommand`/`startCommand` (those are native-runtime only). The
   Dockerfile is the single source of truth, giving local == Render parity.
   Reproduce a Render build locally with `cargo docker-build-api` (directory
-  context `.`, so the root `.dockerignore` applies). The build uses your
+  context `.`, so the root `.dockerignore` applies). It builds
+  `--platform linux/amd64` because Render only builds and runs amd64; on
+  Apple silicon that is emulated (Rosetta on Docker Desktop; on Colima start
+  the VM with `--vm-type vz --vz-rosetta`, otherwise QEMU makes `rustc`
+  very slow). It calls `docker buildx build`, so a missing buildx plugin is
+  an error rather than a silent fallback to the legacy builder. The build uses your
   working tree as-is — commit and push first if you want it to mirror exactly
   what Render builds from your branch.
 - **The Dockerfile builds one workspace package** with
