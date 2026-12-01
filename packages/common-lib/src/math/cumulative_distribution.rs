@@ -33,7 +33,7 @@ mod tests {
 
     #[test]
     fn empty_input_is_empty() {
-        assert_eq!(cumulative_distribution(&[]), [] as [f64; 0]);
+        assert_eq!(cumulative_distribution(&[]), Vec::<f64>::new());
     }
 
     #[test]
