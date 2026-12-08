@@ -10,7 +10,7 @@ Add Render CD deployment capability to the app `apps/$ARGUMENTS.app-name`.
 
 ## Steps
 
-1. First, verify that `apps/$ARGUMENTS.app-name` exists and is a workspace member in the root `Cargo.toml`. If it doesn't, stop and tell the user.
+1. First, verify that `apps/$ARGUMENTS.app-name` exists: a Rust app must be a workspace member in the root `Cargo.toml`; a frontend app must be a bun project (`package.json` + `bun.lock`, with a `build` script writing `dist/`). If neither, stop and tell the user.
 
 2. **Decide static site vs web service.** Read the `render-deploys` skill and
    run its decision heuristic against this app. Default to a static site;
@@ -20,7 +20,7 @@ Add Render CD deployment capability to the app `apps/$ARGUMENTS.app-name`.
 
 3. Run the render-deploy generator from the repo root (cargo builds it on demand).
 
-   For a **static site** (the default for Dioxus frontend apps):
+   For a **static site** (the default for React frontend apps):
 
    ```
    cargo run -p generators -- render-deploy $ARGUMENTS.app-name --static
@@ -36,9 +36,11 @@ Add Render CD deployment capability to the app `apps/$ARGUMENTS.app-name`.
 
    Static site:
    - The root `render.yaml` has a new entry with `runtime: static`,
-     `staticPublishPath: apps/$ARGUMENTS.app-name/dist/public`, a `buildCommand`
-     that installs rustup + `dx` and runs `dx bundle --release --out-dir dist`, and an
-     SPA-fallback rewrite. No Dockerfile is generated.
+     `staticPublishPath: apps/$ARGUMENTS.app-name/dist`, a `buildCommand`
+     that runs `bun install --frozen-lockfile && bun run build` in
+     `apps/$ARGUMENTS.app-name` (via `npx bun@$BUN_VERSION` if Render's
+     environment has no bun), a `BUN_VERSION` env var, and an SPA-fallback
+     rewrite. No Dockerfile is generated.
    - If the app fetches same-origin `/api/*` from a sibling web service,
      remind the user to fill in the commented `/api/*` rewrite with that
      service's real `.onrender.com` URL after its first deploy.

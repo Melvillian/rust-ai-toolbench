@@ -1,4 +1,4 @@
-//! The stand-in for `vite preview`: serves the production `dx bundle` output
+//! The stand-in for the Render static site: serves the production `vite build` output
 //! directory with an SPA fallback and proxies `/api/*` and `/health` to the
 //! api server — the same shape as the Render static site's prod rewrite.
 

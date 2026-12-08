@@ -21,3 +21,12 @@ updates:
       # stay separate since they can need code changes.
       cargo-minor-patch:
         update-types: [minor, patch]
+
+  # The React web app (apps/web) resolves through its own bun.lock.
+  - package-ecosystem: bun
+    directory: /apps/web
+    schedule:
+      interval: weekly
+    groups:
+      bun-minor-patch:
+        update-types: [minor, patch]
