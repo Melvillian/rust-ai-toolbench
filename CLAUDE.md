@@ -2,31 +2,34 @@
 
 ## Overview
 
-Rust monorepo (Cargo workspace, edition 2024). Rust stable via `rust-toolchain.toml`; the Dioxus CLI (`dx` 0.7) is required for the web app.
+Rust monorepo (Cargo workspace, edition 2024) with a React frontend. Rust stable via `rust-toolchain.toml`; Bun is required for the web app (Node.js is optional — bun stands in for it when absent).
 
-- `apps/*` — Thin executable wrappers. Each app's entrypoint should do minimal work: parse CLI args, set up a server, or mount the UI, then delegate to a package. Apps should not contain business logic.
+**Frontend default: React.** `apps/web` is a React 19 + TypeScript + Vite SPA (React Router, Tailwind CSS v4, Vitest). Build all new frontend/UI work in React — extend `apps/web`, or add another bun app under `apps/` modelled on it. Do not use a Rust/WASM UI framework (Dioxus, Leptos, Yew) or another JS framework (Astro, Next, Svelte) unless the user explicitly asks for one. Rust stays the language for the API, CLI, and `packages/*`.
+
+- `apps/*` — Thin executable wrappers. Each app's entrypoint should do minimal work: parse CLI args, set up a server, or mount the UI, then delegate to a package. Apps should not contain business logic. Rust apps are workspace members; `apps/web` is a bun project (not a cargo crate).
 - `packages/*` — Importable library crates containing the actual logic. Each package exposes an interface that the corresponding app depends on. There is no standard interface shape; it depends on what the module does.
 - `generators/` — Code generation CLI for scaffolding project files (e.g. Render deploy configs). A workspace member like the others, so `cargo build --workspace`/`typecheck`/`lint-check`/`test` all cover it.
 - `xtask/` — Dev orchestration (`cargo xtask …`); the home of every root "script" that runs more than one process.
 
-Cargo builds every workspace member in dependency order and refuses to build with a missing member, so there is no per-package script to forget — the four correctness gates below cover everything by construction.
+Cargo builds every workspace member in dependency order and refuses to build with a missing member, so there is no per-package script to forget. The cargo gates below are `xtask` commands that run the Rust workspace step **and** the matching `bun run <script>` in `apps/web` (after `bun install --frozen-lockfile`, a millisecond no-op when up to date), so they cover the React app too.
 
 ## Commands
 
 Aliases are defined in `.cargo/config.toml`; see `xtask/CLAUDE.md` for what each spawns.
 
-- `cargo build-all` - Build all packages and apps (`cargo build --workspace` + `dx bundle --release --out-dir dist` for the web app)
-- `cargo dev` - Start api (:8080) and the Dioxus dev server with hot reload (:5173) together
+- `cargo build-all` - Build all packages and apps (`cargo build --workspace` + `bun run build` → `apps/web/dist`)
+- `cargo dev` - Start api (:8080) and the Vite dev server with HMR (:5173) together
 - `cargo dev-api` - Run the API server alone (auto-reload if `cargo-watch` is installed)
 - `cargo dev-cli -- <args>` - Run the CLI app
-- `cargo dev-web` - Run the Dioxus dev server alone
+- `cargo dev-web` - Run the Vite dev server alone
 - `cargo docker-build-api` - Build the API Docker image (from the working tree)
 - `cargo docker-start-api` - Run the API Docker image on port 8080
-- `cargo start` - Build everything, then run the full stack from prod builds: api (:8080) + web via `cargo preview` (:4173, serves `apps/web/dist/public` and proxies `/api` to the api — the local stand-in for the static site's prod rewrite)
-- `cargo test --workspace` - Run tests
-- `cargo lint` - Lint and fix (clippy `--fix` + rustfmt)
-- `cargo lint-check` - Lint check only (clippy `-D warnings` + `rustfmt --check`)
-- `cargo typecheck` - Typecheck all packages (`cargo check --workspace --all-targets`)
+- `cargo start` - Build everything, then run the full stack from prod builds: api (:8080) + web via `cargo preview` (:4173, serves `apps/web/dist` and proxies `/api` to the api — the local stand-in for the static site's prod rewrite)
+- `cargo test-all` - Run every test (`cargo test --workspace` + Vitest); `cargo test --workspace` for Rust only
+- `cargo lint` - Lint and fix (clippy `--fix` + rustfmt + oxlint `--fix` + prettier `--write`)
+- `cargo lint-check` - Lint check only (clippy `-D warnings` + `rustfmt --check` + oxlint + `prettier --check`)
+- `cargo typecheck` - Typecheck everything (`cargo check --workspace --all-targets` + `tsc -b`)
+- `cd apps/web && bun run <script>` - Run a web script directly (`dev`, `build`, `test`, `typecheck`, `lint`). Always `bun run test`, never `bun test` (that is Bun's own test runner, not Vitest)
 - `cargo fmt --all` - Format code
 - `cargo clean` - Remove target dir
 
@@ -37,7 +40,7 @@ Aliases are defined in `.cargo/config.toml`; see `xtask/CLAUDE.md` for what each
 
 ### Deploy concepts
 
-- Deploy concepts (static site vs web service decision, blueprint patterns, Rust/dx toolchain requirements, build order) live in the `render-deploys` skill.
+- Deploy concepts (static site vs web service decision, blueprint patterns, toolchain requirements, build order) live in the `render-deploys` skill.
 - **Static-site-first**: frontend apps deploy as Render static sites by default (free, CDN-served). `apps/api` is API-only — it does NOT serve `apps/web`; in production the static site's `/api/*` rewrite proxies to the api service (hybrid pattern).
 
 ## Claude API

@@ -2,7 +2,7 @@
 
 ## Overview
 
-axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_app() -> Router` factory, tested in-process via `tower::ServiceExt::oneshot`); `src/main.rs` is the tokio entrypoint that binds `0.0.0.0:$PORT`. API-only: it does NOT serve `apps/web` — the web app deploys as a Render static site whose `/api/*` rewrite proxies to this service (see the `render-deploys` skill). In dev, the Dioxus dev server (`dx serve`) proxies `/api` and `/health` here. Part of the Cargo workspace.
+axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_app() -> Router` factory, tested in-process via `tower::ServiceExt::oneshot`); `src/main.rs` is the tokio entrypoint that binds `0.0.0.0:$PORT`. API-only: it does NOT serve `apps/web` — the web app deploys as a Render static site whose `/api/*` rewrite proxies to this service (see the `render-deploys` skill). In dev, the Vite dev server (`apps/web`, `bun run dev`) proxies `/api` and `/health` here. Part of the Cargo workspace.
 
 ## Endpoints
 

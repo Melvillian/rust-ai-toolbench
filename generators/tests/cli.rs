@@ -51,5 +51,6 @@ fn render_deploy_static_skips_dockerfile() {
     assert!(!repo.path().join("apps/web/Dockerfile").exists());
     let yaml = std::fs::read_to_string(repo.path().join("render.yaml")).unwrap();
     assert!(yaml.contains("runtime: static"));
-    assert!(yaml.contains("staticPublishPath: apps/web/dist/public"));
+    assert!(yaml.contains("staticPublishPath: apps/web/dist\n"));
+    assert!(yaml.contains("$BUN run build"));
 }

@@ -8,5 +8,5 @@ dist
 coverage
 .DS_Store
 claude-setup.tar.gz
-# Dioxus CLI build output
-.dioxus
+node_modules
+**/node_modules

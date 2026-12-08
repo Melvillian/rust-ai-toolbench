@@ -1,6 +1,6 @@
 ---
 name: render-deploys
-description: Render deploy concepts — deciding static site vs web service, the static-site and Docker blueprint patterns, Rust/dx toolchain requirements, and workspace build order. Use when adding or editing render.yaml, deploying a new app to Render, running the render-deploy generator, debugging a Render build, or reproducing a Render build locally.
+description: Render deploy concepts — deciding static site vs web service, the static-site (React/Vite via bun) and Docker (Rust) blueprint patterns, toolchain requirements, and workspace build order. Use when adding or editing render.yaml, deploying a new app to Render, running the render-deploy generator, debugging a Render build, or reproducing a Render build locally.
 ---
 
 # Render deploy concepts
@@ -15,11 +15,12 @@ server at request time.
 An app requires a web service if ANY of these hold — check the frontend and
 every sibling app, not the framework:
 
-1. **SSR / server-rendered framework.** A Dioxus *fullstack* app with server
-   functions or SSR. (A client-only `dioxus/web` build is fine.)
+1. **SSR / server-rendered framework.** A React app rendered on the server
+   (Next.js, React Router framework mode with SSR, etc.). The template's
+   client-only Vite SPA is fine.
 2. **Secrets needed at request time.** Static builds may use build-time env
-   vars, but their values are baked into the public WASM bundle — anything
-   secret disqualifies pure-static.
+   vars (`VITE_*`), but their values are baked into the public JS bundle —
+   anything secret disqualifies pure-static.
 3. **Server-only behavior.** Websockets, background jobs, request-time auth,
    file uploads, redirects computed per-request.
 4. **It IS the server.** An app like `apps/api` that implements `/api/*`
@@ -52,14 +53,21 @@ Both paths go through the generator (see `/generate-render-deploy`):
 
 Static-site notes:
 
-- The build runs in Render's **native environment**, which has no Rust
-  toolchain, so the generated `buildCommand` installs `rustup` (minimal
-  profile + `wasm32-unknown-unknown`), `cargo-binstall`, and `dioxus-cli`,
-  then runs `dx bundle --release --out-dir dist` inside `apps/<app>`. The
-  bundle lands in `apps/<app>/dist/public`, which is the `staticPublishPath`
-  (dx 0.7 ignores `out_dir` in `Dioxus.toml` for `dx build`; `dx bundle
-  --out-dir` is the reliable way to choose the output location).
-- Local parity: `cargo build-all` runs the same `dx bundle --release --out-dir dist`.
+- Frontend apps are bun projects (React + Vite by default). The build runs
+  in Render's **native environment**. Render adds Bun to it only when
+  `BUN_VERSION` is set or a `bun.lock` sits at the service root (ours is in
+  `apps/<app>`), and does not document Bun for static sites, so the
+  generated entry sets `BUN_VERSION` and its `buildCommand` uses `bun` when
+  present, else the same version via `npx --yes bun@$BUN_VERSION` (Node is
+  always present). It then runs `bun install --frozen-lockfile && bun run
+  build`; Vite writes the bundle to `apps/<app>/dist`, the
+  `staticPublishPath`. No Rust toolchain is installed for static sites.
+- Keep `BUN_VERSION` (generator const) in step with `packageManager` in
+  `apps/web/package.json`.
+- Local parity: `cargo build-all` runs the same `bun install
+  --frozen-lockfile` + `bun run build`; `cargo preview` serves
+  `apps/web/dist` with the same SPA fallback and `/api` proxy as the Render
+  rewrites.
 - Static sites cannot use `startCommand`/`dockerCommand`; static-only fields
   are `staticPublishPath`, `routes`, and `headers`. Routes match in order —
   the `/api/*` rewrite must precede the `/*` SPA fallback.

@@ -12,13 +12,17 @@ use clap::Args;
 /// Path of the blueprint file, relative to the repo root.
 pub const RENDER_YAML_PATH: &str = "render.yaml";
 
+/// Bun version static-site builds use. Keep in step with `packageManager` in
+/// `apps/web/package.json` (which CI's setup-bun reads).
+pub const BUN_VERSION: &str = "1.4.5";
+
 #[derive(Debug, Args)]
 pub struct RenderDeployArgs {
     /// Name of the app directory under apps/ (e.g. my-service)
     pub app_name: String,
 
-    /// Deploy as a Render static site (no server, no Dockerfile; the app must
-    /// bundle to apps/<app-name>/dist/public via `dx bundle --out-dir dist`)
+    /// Deploy as a Render static site (no server, no Dockerfile; the app must be
+    /// a bun project whose `bun run build` writes apps/<app-name>/dist)
     #[arg(long = "static")]
     pub is_static: bool,
 }
@@ -129,8 +133,10 @@ pub fn service_name_for(repo_name: &str, app_name: &str) -> String {
 }
 
 /// Static sites have no fixed compute cost (a Docker web service is $7+/mo) and
-/// serve from Render's CDN. Render's native build environment has no Rust
-/// toolchain, so the build command installs rustup + `dx` before building.
+/// serve from Render's CDN. Frontend apps are bun projects (React + Vite by
+/// default). Render adds Bun to a native environment when `BUN_VERSION` is set,
+/// but does not document it for static sites, so the build falls back to
+/// running the pinned bun through `npx` (Node is always present).
 pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
     format!(
         r#"
@@ -138,17 +144,17 @@ pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
     name: {service_name}
     runtime: static
     autoDeploy: true
-    # Render's native environment has no Rust toolchain: install rustup (minimal
-    # profile + wasm target), cargo-binstall, and the Dioxus CLI, then build.
+    # BUN_VERSION asks Render for Bun; if this environment lacks it anyway, the
+    # same version runs via npx (Node is always present).
     buildCommand: >-
-      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs
-      | sh -s -- -y --profile minimal --target wasm32-unknown-unknown
-      && . "$HOME/.cargo/env"
-      && curl -L --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/cargo-bins/cargo-binstall/main/install-from-binstall-release.sh | bash
-      && cargo binstall -y dioxus-cli
-      && cd apps/{app_name}
-      && dx bundle --release --out-dir dist
-    staticPublishPath: apps/{app_name}/dist/public
+      cd apps/{app_name}
+      && if command -v bun >/dev/null; then BUN=bun; else BUN="npx --yes bun@$BUN_VERSION"; fi
+      && $BUN install --frozen-lockfile
+      && $BUN run build
+    staticPublishPath: apps/{app_name}/dist
+    envVars:
+      - key: BUN_VERSION
+        value: "{BUN_VERSION}"
     routes:
       # Hybrid pattern: if this app fetches same-origin /api/* implemented by a
       # sibling web service, uncomment and set the destination to that
@@ -246,9 +252,12 @@ mod tests {
         let entry = static_site_entry("web", "repo-web");
         assert!(entry.contains("name: repo-web"));
         assert!(entry.contains("runtime: static"));
-        assert!(entry.contains("staticPublishPath: apps/web/dist/public"));
-        assert!(entry.contains("dx bundle --release --out-dir dist"));
-        assert!(entry.contains("cd apps/web"));
+        assert!(entry.contains("staticPublishPath: apps/web/dist\n"));
+        assert!(entry.contains("cd apps/web\n"));
+        assert!(entry.contains("$BUN install --frozen-lockfile"));
+        assert!(entry.contains("$BUN run build"));
+        assert!(entry.contains("key: BUN_VERSION"));
+        assert!(entry.contains(&format!("value: \"{BUN_VERSION}\"")));
         assert!(entry.contains("destination: /index.html"));
         assert!(entry.contains("# - type: rewrite"));
     }

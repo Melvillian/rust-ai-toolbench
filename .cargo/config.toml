@@ -3,8 +3,10 @@
 [alias]
 xtask = "run --quiet --package xtask --"
 
-# correctness gates (every workspace member is covered — cargo cannot skip one)
-typecheck = "check --workspace --all-targets"
+# correctness gates: every Rust workspace member (cargo cannot skip one) plus the
+# bun-based web app in apps/web
+typecheck = "xtask typecheck"
+test-all = "xtask test"
 lint-check = "xtask lint-check"
 lint = "xtask lint"
 
