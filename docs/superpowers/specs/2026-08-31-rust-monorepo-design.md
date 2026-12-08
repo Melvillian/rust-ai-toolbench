@@ -1,5 +1,10 @@
 # rust-ai-toolbench — design
 
+> **Superseded (2026-12-07):** the Dioxus web app described below was replaced by a
+> React + TypeScript + Vite SPA. React is now the default frontend library; see
+> `apps/web/CLAUDE.md` for the current design. The rest of this spec (workspace,
+> api, xtask, Render conventions) still applies.
+
 **Date:** 2026-08-31
 **Status:** implemented 2026-09-01 (autonomous session; see "Assumptions")
 

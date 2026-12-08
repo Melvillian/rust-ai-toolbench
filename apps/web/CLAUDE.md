@@ -2,41 +2,59 @@
 
 ## Overview
 
-Dioxus 0.7 web SPA (client-side rendered WASM) with `dioxus-router` and Tailwind CSS v4.
-Bundled to `dist/public` via `dx bundle --release --out-dir dist` and deployed as a
-Render static site (SPA-fallback rewrite; `/api/*` rewrite proxies to the `apps/api`
-service — see the `render-deploys` skill). In dev, `dx serve` proxies `/api` and
-`/health` to axum on :8080 (`[[web.proxy]]` in `Dioxus.toml`).
+React 19 + TypeScript single-page app built with Vite, routed with React Router
+(`react-router`, data-router API), styled with Tailwind CSS v4 (`@tailwindcss/vite`).
+**React is this repo's default frontend library** — build new frontend work here (or in a
+new bun app beside it) with React; do not reintroduce a Rust/WASM UI framework.
 
-## Commands (run from repo root)
+`bun run build` writes the static bundle to `dist/`, deployed as a Render static site
+(SPA-fallback rewrite; `/api/*` rewrite proxies to the `apps/api` service — see the
+`render-deploys` skill). In dev, Vite proxies `/api` and `/health` to axum on :8080
+(`server.proxy` in `vite.config.ts`; override the target with `API_ORIGIN`).
 
-- `cargo dev` - api (:8080) + `dx serve --port 5173` with hot reload
-- `cargo dev-web` - Dioxus dev server alone
-- `cargo build-all` - `cargo build --workspace` + `dx bundle --release --out-dir dist`
-- `cargo start` - build everything, then api (:8080) + `cargo preview` (:4173)
-- `cargo test -p web` - SSR tests (`dioxus_ssr`, no browser needed)
-- `cargo clippy -p web --all-targets -- -D warnings` and
-  `cargo clippy -p web --target wasm32-unknown-unknown -- -D warnings` - lint both targets
+This is a bun project (`packageManager: bun@…` in `package.json`, committed `bun.lock`),
+not a cargo workspace member: the root cargo gates (`cargo build-all`, `cargo typecheck`,
+`cargo test-all`, `cargo lint-check`, `cargo lint`) run the matching `bun run <script>` here
+via `xtask`, after `bun install --frozen-lockfile`. Vite, Vitest and tsc run on Node when it
+is installed and on bun's Node-compatible runtime otherwise; both work.
 
-`dx` must be the Dioxus CLI (`cargo install dioxus-cli --locked`); other tools also
-install a `dx` binary, so `xtask` looks in `$DX`, then `~/.cargo/bin/dx`, then PATH.
+## Commands
+
+From the repo root:
+
+- `cargo dev` - api (:8080) + Vite dev server (:5173) with HMR
+- `cargo dev-web [-- <vite args>]` - Vite dev server alone
+- `cargo build-all` - `cargo build --workspace` + `bun run build`
+- `cargo start` - build everything, then api (:8080) + `cargo preview` (:4173, serves `dist/`)
+
+From `apps/web` (requires Bun; run `bun install` once):
+
+- `bun run dev` / `bun run build` / `bun run preview` - Vite
+- `bun run typecheck` - `tsc -b`
+- `bun run test` - Vitest + Testing Library in jsdom (no browser, no network); `bun run test:watch`. **Never `bun test`**: that starts Bun's built-in test runner, which does not use the Vitest config
+- `bun run lint` - `oxlint --deny-warnings` + `prettier --check .`; `bun run lint:fix` fixes both
 
 ## Structure
 
-- `src/main.rs` - entrypoint: `dioxus::launch(Root)`; `Root` mounts the Tailwind stylesheet + `Router`
-- `src/app.rs` - layout shell (nav + `Outlet`) and the router-level SSR test
-- `src/routes.rs` - route table: **add new pages here**
-- `src/pages/` - one component per route
-- `tailwind.css` - Tailwind v4 input (`@import "tailwindcss"; @source "./src/**/*.rs"`)
-- `assets/tailwind.css` - **generated** by the dx CLI (`tailwind_input`/`tailwind_output` in `Dioxus.toml`); committed because `asset!()` needs the file at compile time, regenerated on every `dx serve`/`dx bundle`
-- `Dioxus.toml` - app name, title, Tailwind paths, watcher (`index_on_404` for client routing), dev proxy
+- `index.html` - Vite entry HTML (title, favicon, `#root`)
+- `src/main.tsx` - entrypoint: `createBrowserRouter(routes)` + `<RouterProvider>`, imports `index.css`
+- `src/App.tsx` - layout shell (nav + `<Outlet>`)
+- `src/routes.tsx` - route table: **add new pages here**
+- `src/pages/` - one component per route, each with a colocated `*.test.tsx`
+- `src/api/` - typed `fetch` wrappers for `apps/api` endpoints
+- `src/test/` - Vitest setup (`jest-dom` matchers, cleanup) and `renderAt(path)` (whole app in a memory router)
+- `src/index.css` - Tailwind v4 entry (`@import 'tailwindcss'`; sources are auto-detected)
+- `vite.config.ts` - plugins (React, Tailwind), dev/preview ports + `/api` proxy, Vitest config
+- `.oxlintrc.json`, `.prettierrc.json` - lint and format config
 
 ## Conventions
 
-- Add pages in `src/pages/`, register them in `src/routes.rs`; `app.rs` stays a pure layout shell.
-- Fetch APIs by relative path (`/api/...`) so the dev proxy and the static site's prod `/api/*` rewrite both work. Browser-only code (`gloo-net`) is `#[cfg(target_arch = "wasm32")]`; native builds compile a stub so SSR tests run on the host.
-- Test components with `dioxus_ssr::render_element(rsx! { Page {} })`; for routed pages wrap `Router` in a `HistoryProvider` with `MemoryHistory::with_initial_path` (see `app.rs`).
-- Features: `default = ["web"]`, `web = ["dioxus/web"]` — the standard Dioxus platform-feature layout, so `dx` can select the platform.
+- Add pages in `src/pages/`, register them in `src/routes.tsx`, link them from `App.tsx`; `App.tsx` stays a pure layout shell.
+- Fetch APIs by relative path (`/api/...`) through a function in `src/api/` that types the response, so the dev proxy, `cargo preview`, and the static site's prod `/api/*` rewrite all work. Mirror the Rust response struct in a TS `interface`.
+- Function components + hooks, named exports. Style with Tailwind utility classes.
+- Test with Testing Library queries by role/text; stub `fetch` with `vi.stubGlobal` (unstubbed automatically after each test). Use `renderAt('/path')` for routing-level tests.
+- Commit `bun.lock`; add deps with `bun add <pkg>` (`-d` for build/test tooling). When bumping bun itself, update `packageManager` here and `BUN_VERSION` in `generators/src/commands/render_deploy.rs`.
+- Client code is public: never put secrets in `VITE_*` env vars.
 
 ## Auto-Update Instructions
 

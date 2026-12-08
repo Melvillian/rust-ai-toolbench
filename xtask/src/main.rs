@@ -6,14 +6,13 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use xtask::dx;
 use xtask::preview;
 use xtask::process::{Spec, run, run_all, run_concurrently};
+use xtask::web;
 
 const API_IMAGE: &str = "rust-ai-toolbench-api";
 /// The only platform Render builds and runs (it has no Arm hosts).
 const RENDER_PLATFORM: &str = "linux/amd64";
-const WEB_DEV_PORT: &str = "5173";
 
 #[derive(Debug, Parser)]
 #[command(name = "cargo xtask", version, about, arg_required_else_help = true)]
@@ -24,15 +23,15 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Task {
-    /// Build every workspace member, then bundle the web app into apps/web/dist (`dx bundle --release`)
+    /// Build every workspace member, then build the React web app into apps/web/dist (`vite build`)
     Build,
-    /// Run the api (auto-reloading if cargo-watch is installed) and `dx serve` together
+    /// Run the api (auto-reloading if cargo-watch is installed) and the Vite dev server together
     Dev,
     /// Run only the api server (:8080)
     DevApi,
-    /// Run only the Dioxus dev server (:5173, proxies /api to :8080)
+    /// Run only the Vite dev server (:5173, proxies /api to :8080)
     DevWeb {
-        /// Extra arguments forwarded to `dx serve`
+        /// Extra arguments forwarded to `vite`
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -48,8 +47,8 @@ enum Task {
     Preview {
         #[arg(long, default_value_t = preview::DEFAULT_PORT)]
         port: u16,
-        /// Directory containing the `dx bundle` output (the static site root)
-        #[arg(long, default_value = "apps/web/dist/public")]
+        /// Directory containing the `vite build` output (the static site root)
+        #[arg(long, default_value = "apps/web/dist")]
         dir: PathBuf,
         /// Origin to proxy /api and /health to
         #[arg(long, default_value = preview::DEFAULT_API)]
@@ -59,9 +58,13 @@ enum Task {
     DockerBuildApi,
     /// Run the api Docker image on port 8080
     DockerStartApi,
-    /// clippy (-D warnings) + rustfmt --check, without modifying files
+    /// `cargo check` every workspace member + `tsc` for the web app
+    Typecheck,
+    /// `cargo test --workspace` + the web app's Vitest suite
+    Test,
+    /// clippy (-D warnings) + rustfmt --check + oxlint/prettier --check, without modifying files
     LintCheck,
-    /// clippy --fix + rustfmt
+    /// clippy --fix + rustfmt + oxlint --fix/prettier --write
     Lint,
 }
 
@@ -77,9 +80,19 @@ fn cargo(args: &[&str]) -> Spec {
     Spec::new("cargo", args.iter().copied())
 }
 
-fn dx_spec(root: &Path, args: &[&str]) -> anyhow::Result<Spec> {
-    let dx = dx::require()?;
-    Ok(Spec::new(dx.to_string_lossy(), args.iter().copied()).cwd(root.join("apps/web")))
+/// `bun <args>` in `apps/web`.
+fn bun(root: &Path, args: &[&str]) -> Spec {
+    Spec::new("bun", args.iter().copied()).cwd(web::dir(root))
+}
+
+/// `bun install --frozen-lockfile` (a millisecond no-op when up to date), then
+/// `bun run <script>` in `apps/web`.
+fn bun_script(root: &Path, script: &str, extra: &[&str]) -> anyhow::Result<Vec<Spec>> {
+    web::require_bun()?;
+    Ok(vec![
+        bun(root, &web::INSTALL_ARGS),
+        bun(root, &web::script_args(script, extra)),
+    ])
 }
 
 fn cargo_watch_available() -> bool {
@@ -98,17 +111,59 @@ fn dev_api_spec() -> Spec {
     }
 }
 
-fn dev_web_spec(root: &Path, extra: &[String]) -> anyhow::Result<Spec> {
-    let mut args = vec!["serve", "--port", WEB_DEV_PORT];
-    args.extend(extra.iter().map(String::as_str));
-    dx_spec(root, &args)
+/// Install web deps (run to completion), then return the
+/// long-lived `bun run dev` spec so it can run alongside the api.
+async fn dev_web_spec(root: &Path, extra: &[String]) -> anyhow::Result<Spec> {
+    let extra: Vec<&str> = extra.iter().map(String::as_str).collect();
+    let mut specs = bun_script(root, "dev", &extra)?;
+    let dev = specs
+        .pop()
+        .context("bun_script always yields the script spec")?;
+    run_all(&specs).await?;
+    Ok(dev)
 }
 
 fn build_specs(root: &Path) -> anyhow::Result<Vec<Spec>> {
-    Ok(vec![
-        cargo(&["build", "--workspace"]),
-        dx_spec(root, &["bundle", "--release", "--out-dir", "dist"])?,
-    ])
+    let mut specs = vec![cargo(&["build", "--workspace"])];
+    specs.extend(bun_script(root, "build", &[])?);
+    Ok(specs)
+}
+
+/// clippy (-D warnings) + rustfmt --check + the web app's oxlint/prettier --check.
+fn lint_check_specs(root: &Path) -> anyhow::Result<Vec<Spec>> {
+    let mut specs = vec![
+        cargo(&[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+        cargo(&["fmt", "--all", "--", "--check"]),
+    ];
+    specs.extend(bun_script(root, "lint", &[])?);
+    Ok(specs)
+}
+
+/// clippy --fix + rustfmt + the web app's oxlint --fix/prettier --write.
+fn lint_specs(root: &Path) -> anyhow::Result<Vec<Spec>> {
+    let mut specs = vec![
+        cargo(&[
+            "clippy",
+            "--workspace",
+            "--all-targets",
+            "--fix",
+            "--allow-dirty",
+            "--allow-staged",
+            "--",
+            "-D",
+            "warnings",
+        ]),
+        cargo(&["fmt", "--all"]),
+    ];
+    specs.extend(bun_script(root, "lint:fix", &[])?);
+    Ok(specs)
 }
 
 #[tokio::main]
@@ -119,9 +174,12 @@ async fn main() -> anyhow::Result<()> {
 
     match cli.command {
         Task::Build => run_all(&build_specs(&root)?).await,
-        Task::Dev => run_concurrently(&[dev_api_spec(), dev_web_spec(&root, &[])?]).await,
+        Task::Dev => {
+            let web = dev_web_spec(&root, &[]).await?;
+            run_concurrently(&[dev_api_spec(), web]).await
+        }
         Task::DevApi => run(&dev_api_spec()).await,
-        Task::DevWeb { args } => run(&dev_web_spec(&root, &args)?).await,
+        Task::DevWeb { args } => run(&dev_web_spec(&root, &args).await?).await,
         Task::DevCli { args } => {
             let mut all = vec!["run", "-p", "cli", "--"];
             all.extend(args.iter().map(String::as_str));
@@ -172,36 +230,17 @@ async fn main() -> anyhow::Result<()> {
             ))
             .await
         }
-        Task::LintCheck => {
-            run_all(&[
-                cargo(&[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--",
-                    "-D",
-                    "warnings",
-                ]),
-                cargo(&["fmt", "--all", "--", "--check"]),
-            ])
-            .await
+        Task::Typecheck => {
+            let mut specs = vec![cargo(&["check", "--workspace", "--all-targets"])];
+            specs.extend(bun_script(&root, "typecheck", &[])?);
+            run_all(&specs).await
         }
-        Task::Lint => {
-            run_all(&[
-                cargo(&[
-                    "clippy",
-                    "--workspace",
-                    "--all-targets",
-                    "--fix",
-                    "--allow-dirty",
-                    "--allow-staged",
-                    "--",
-                    "-D",
-                    "warnings",
-                ]),
-                cargo(&["fmt", "--all"]),
-            ])
-            .await
+        Task::Test => {
+            let mut specs = vec![cargo(&["test", "--workspace"])];
+            specs.extend(bun_script(&root, "test", &[])?);
+            run_all(&specs).await
         }
+        Task::LintCheck => run_all(&lint_check_specs(&root)?).await,
+        Task::Lint => run_all(&lint_specs(&root)?).await,
     }
 }

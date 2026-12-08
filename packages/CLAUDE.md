@@ -10,7 +10,7 @@ Every crate under `packages/` MUST:
 2. Use `[lints] workspace = true` and inherit package metadata from `[workspace.package]`.
 3. Use `thiserror` enums for errors (no `anyhow` in libraries).
 4. Keep external I/O behind an injectable base URL / client so tests run without network (see `claude-api`, `openai-summarizer` + `wiremock`).
-5. Prefer no default async-runtime dependency so the crate can also be used from `apps/web` (wasm32) — gate runtime-specific helpers behind a feature (see `common-lib`'s `tokio` feature).
+5. Prefer no default async-runtime dependency so the crate stays usable from any runtime (or none) — gate runtime-specific helpers behind a feature (see `common-lib`'s `tokio` feature). The React frontend (`apps/web`) is TypeScript and does not consume these crates; it talks to them only through `apps/api`.
 6. Have a `CLAUDE.md` describing its purpose, commands, and dependencies.
 
 ## Verification before considering a new package done

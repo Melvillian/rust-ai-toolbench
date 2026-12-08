@@ -9,17 +9,16 @@ Run through each section below in order. For each check, run the command, inspec
 
 ## 1. Check Rust
 
-Run `cargo --version` and `rustc --version`. `rust-toolchain.toml` pins the stable channel and adds the `wasm32-unknown-unknown` target + clippy + rustfmt; rustup installs them on first use.
+Run `cargo --version` and `rustc --version`. `rust-toolchain.toml` pins the stable channel + clippy + rustfmt; rustup installs them on first use.
 
 - **If missing:** Tell the user to install rustup from https://rustup.rs. Do NOT install it automatically — just inform the user and stop.
-- Run `rustup target list --installed` and confirm `wasm32-unknown-unknown` is present; if not, run `rustup target add wasm32-unknown-unknown`.
 
-## 2. Check the Dioxus CLI
+## 2. Check Bun
 
-Run `~/.cargo/bin/dx --version` (fall back to `dx --version`). The output must contain `dioxus` and the version should be **0.7.x**, matching the `dioxus` crate in the root `Cargo.toml`.
+The React web app (`apps/web`) needs **Bun**; its version is pinned by `packageManager` in `apps/web/package.json`. Run `bun --version`. Node.js is optional (bun stands in for `node` when it is absent).
 
-- **Beware of shadowing:** other tools (e.g. Deno) install a different `dx` binary that may come first on PATH. `cargo xtask` handles this (it checks `$DX`, then `~/.cargo/bin/dx`, then PATH and verifies the version output), but tell the user if the `dx` on their PATH is not Dioxus.
-- **If missing:** Ask the user if they'd like you to install it with `cargo install dioxus-cli --locked` (several minutes) or `cargo binstall dioxus-cli` (seconds, needs cargo-binstall). If they decline, stop and tell them it is required for the web app.
+- **If missing:** Tell the user to install Bun from https://bun.com (`curl -fsSL https://bun.com/install | bash` or `brew install oven-sh/bun/bun`). Do NOT install it automatically — inform the user and stop.
+- Run `bun install --frozen-lockfile` in `apps/web` to install the web dependencies from the committed `bun.lock` (the cargo commands also do this automatically).
 
 ## 3. Check Docker (optional)
 
@@ -40,19 +39,19 @@ The README.md still describes the template this repo was created from ("This is 
 
 ## 6. Build all packages and apps
 
-Run `cargo build-all` from the repo root. This runs `cargo build --workspace` (every member in dependency order) and then `dx bundle --release --out-dir dist` for `apps/web` (dx downloads wasm-bindgen, wasm-opt, and Tailwind on first run — this can take a few minutes).
+Run `cargo build-all` from the repo root. This runs `cargo build --workspace` (every member in dependency order) and then `bun run build` (Vite) for `apps/web`, writing the static site to `apps/web/dist`.
 
-- **If it fails:** Show the error output. Common causes: missing wasm target (step 1), wrong `dx` (step 2), compile errors in source code. Help the user diagnose.
+- **If it fails:** Show the error output. Common causes: missing Bun (step 2), `bun.lock` out of date with `package.json` (run `bun install` in `apps/web`), compile or type errors in source code. Help the user diagnose.
 
 ## 7. Run type checking
 
-Run `cargo typecheck` (and `cargo check -p web --target wasm32-unknown-unknown` for the browser code path).
+Run `cargo typecheck` (`cargo check --workspace --all-targets` + `tsc -b` for the web app).
 
 - **If it fails:** Show which crate(s) failed and the errors. This usually indicates a code issue, not a setup issue — inform the user.
 
 ## 8. Run tests
 
-Run `cargo test --workspace`. No network, API keys, or browser are needed.
+Run `cargo test-all` (`cargo test --workspace` + Vitest for the web app). No network, API keys, or browser are needed.
 
 - **If it fails:** Show the failing tests. Distinguish between test failures (code issue) and a broken toolchain (setup issue).
 
@@ -62,6 +61,7 @@ Run `cargo lint-check`.
 
 - **If it fails due to lint errors:** That's fine — the linter works. Tell the user there are lint issues they can fix with `cargo lint`.
 - **If it fails because clippy/rustfmt are missing:** Run `rustup component add clippy rustfmt`.
+- It also runs oxlint and `prettier --check` in `apps/web`; `cargo lint` fixes those too.
 
 ## 10. Check environment variables
 
@@ -77,7 +77,7 @@ Check for environment variables that packages in this repo may need at runtime. 
 - `OPENAI_API_KEY` — Used by `openai-summarizer` (`cli summarize`). Warn if unset.
 - `ANTHROPIC_API_KEY` — Used by `claude-api`. Warn if unset.
 
-No `.env` is needed to run the API server locally — it defaults to port 8080, which is what the Dioxus dev proxy targets. `apps/api/.env.example` exists only as a template for overriding `PORT`; mention it only if the user wants a non-default port (and note the `[[web.proxy]]` backends in `apps/web/Dioxus.toml` must be updated to match).
+No `.env` is needed to run the API server locally — it defaults to port 8080, which is what the Vite dev proxy targets. `apps/api/.env.example` exists only as a template for overriding `PORT`; mention it only if the user wants a non-default port (and note the web app must then be started with `API_ORIGIN=http://localhost:<PORT>`, read by `apps/web/vite.config.ts`).
 
 ## 11. Summary
 
@@ -86,7 +86,7 @@ Print a summary table of all checks:
 | Step                   | Status       |
 | ---------------------- | ------------ |
 | Rust toolchain         | pass/fail    |
-| Dioxus CLI (dx 0.7)    | pass/fail    |
+| Bun                    | pass/fail    |
 | Docker                 | pass/warn    |
 | Update template name   | pass/fail    |
 | README rewritten       | pass/skipped |
@@ -102,7 +102,7 @@ If everything passed, tell the user they're good to go and remind them of the ke
 - `cargo start` — Build everything, then run the full stack: api (:8080) + web preview (:4173)
 - `cargo dev-cli -- hello` — Run the CLI
 - `cargo docker-build-api` / `cargo docker-start-api` — build and run the API in Docker
-- `cargo test --workspace` — Run tests
+- `cargo test-all` — Run all tests (Rust + web)
 - `cargo lint` — Lint and fix
 
 ---
@@ -113,7 +113,7 @@ Update this skill when the repo's setup requirements change:
 
 - **New runtime dependency added** (e.g., a package starts requiring Redis or Postgres): add a check section before the summary.
 - **New environment variable required**: add it to section 10 with the package that uses it and whether it's required.
-- **Rust or dx version requirement changes**: update sections 1–2 (and `rust-toolchain.toml` / the `dioxus-cli` version in `.github/workflows/ci.yml`).
+- **Rust or Bun version requirement changes**: update sections 1–2 (and `rust-toolchain.toml`, `packageManager` in `apps/web/package.json` — which CI's setup-bun reads — and `BUN_VERSION` in `generators/src/commands/render_deploy.rs`).
 - **New workspace crate added**: no build-script change needed — `cargo build --workspace` covers all members. If the new crate has unique prerequisites (native libraries, external services), add a check here.
 - **New cargo alias / xtask command added**: only update this skill if it represents a setup-critical step; otherwise add it to the "key commands" reminder if users should know about it.
 
