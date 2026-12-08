@@ -1,0 +1,30 @@
+services:
+
+  - type: web
+    name: rust-ai-toolbench-web-smoketest
+    runtime: static
+    autoDeploy: true
+    # BUN_VERSION asks Render for Bun; if this environment lacks it anyway, the
+    # same version runs via npx (Node is always present).
+    buildCommand: >-
+      cd apps/web
+      && if command -v bun >/dev/null; then BUN=bun; else BUN="npx --yes bun@$BUN_VERSION"; fi
+      && $BUN install --frozen-lockfile
+      && $BUN run build
+    staticPublishPath: apps/web/dist
+    envVars:
+      - key: BUN_VERSION
+        value: "1.4.5"
+    routes:
+      # Hybrid pattern: if this app fetches same-origin /api/* implemented by a
+      # sibling web service, uncomment and set the destination to that
+      # service's real .onrender.com URL (known only after its first deploy).
+      # Must come before the /* fallback — routes match in order.
+      # - type: rewrite
+      #   source: /api/*
+      #   destination: https://<repo>-api-<suffix>.onrender.com/api/*
+      # SPA fallback: existing files are served directly; everything else
+      # rewrites to index.html. Remove for non-SPA (multi-page) sites.
+      - type: rewrite
+        source: /*
+        destination: /index.html
