@@ -35,7 +35,9 @@ Aliases are defined in `.cargo/config.toml`; see `xtask/CLAUDE.md` for what each
 
 ## Render
 
-- When using the Render MCP, always select this workspace first using `select_workspace` with id `tea-cspvkb8gph6c73ft0hd0`
+- Use the **Render CLI** (`render`, authenticated by `RENDER_API_KEY`), not a Render MCP server. Pass `--output json --confirm` to every command so it runs non-interactively.
+- Workspace: check that `render workspace current --output json` reports id `tea-cspvkb8gph6c73ft0hd0`; if not, run `render workspace set tea-cspvkb8gph6c73ft0hd0` before anything else.
+- Useful commands: `render blueprints validate render.yaml` (check a blueprint locally), `render ea blueprints create --repo <https-url> --branch <branch>` / `plan <exs-id>` / `approve <exs-id>` (blueprints are read from the pushed branch, so push first; review the plan before approving), `render services`, `render deploys list <srv-id>`, `render logs --resources <srv-id> --type build`, `render services delete <srv-id>`.
 - **Service naming**: when adding a new service to `render.yaml`, name it `<repository-name>-<app-name>` (e.g. `rust-ai-toolbench-api` for `apps/api` in this repo). Render appends its own random suffix to the `.onrender.com` subdomain — do not try to include or control the suffix in `render.yaml`. Generic names like `api` produce unrecognizable domains like `api-mvqh.onrender.com`.
 
 ### Deploy concepts
