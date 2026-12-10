@@ -162,9 +162,16 @@ the user. The Blueprint commands are early access, so they live under
 3. `render ea blueprints create --output json --confirm` — uses the `origin`
    remote and the **current branch** (`--branch` to choose another; `render ea
    blueprints update <exs-id> --branch <b>` moves it later). It plans the first
-   sync but does not apply it. Check the planned actions in the output.
+   sync but does not apply it. Check the planned actions in the output. The
+   Blueprint is named after the repo (`--name` to choose); names must be
+   unique in the workspace, and a clash only shows up at `approve` (409
+   "Blueprint name … is already in use"). If the repo already has a Blueprint
+   (e.g. for another branch), pass `--name`, or fix it afterwards with
+   `render ea blueprints update <exs-id> --name <new-name>` and approve again.
 4. `render ea blueprints approve <exs-id> --output json --confirm` — starts the
-   sync. If the plan needs values for `sync: false` env vars, the CLI writes
+   sync. It fails if the services would exceed the workspace's service limit
+   (`render blueprints validate` reports this too): tell the user, who decides
+   what to remove. If the plan needs values for `sync: false` env vars, the CLI writes
    them as empty strings to `~/.render/state/manual-env-vars/<exs-id>.json`;
    ask the user for each secret, fill them in, then approve.
 5. `render services --output json` shows the new services and their URLs;
