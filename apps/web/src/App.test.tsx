@@ -26,6 +26,5 @@ describe('App', () => {
     )
     renderAt('/')
     expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument()
-    expect(screen.getByText(/\/api\/hello/)).toBeInTheDocument()
   })
 })

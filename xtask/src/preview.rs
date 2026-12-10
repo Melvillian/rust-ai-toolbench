@@ -1,6 +1,7 @@
 //! The stand-in for the Render static site: serves the production `vite build` output
 //! directory with an SPA fallback and proxies `/api/*` and `/health` to the
-//! api server — the same shape as the Render static site's prod rewrite.
+//! api server, so a local bundle (built without `VITE_API_BASE_URL`) reaches the
+//! api same-origin. On Render the static site calls the api's URL directly.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -19,7 +20,7 @@ pub const DEFAULT_PORT: u16 = 4173;
 /// Default api origin the proxy forwards to.
 pub const DEFAULT_API: &str = "http://localhost:8080";
 
-/// True for paths the static site rewrites to the api service.
+/// True for paths the preview server forwards to the api service.
 pub fn should_proxy(path: &str) -> bool {
     path == "/api" || path.starts_with("/api/") || path == "/health"
 }

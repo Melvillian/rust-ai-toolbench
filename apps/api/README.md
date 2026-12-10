@@ -15,31 +15,30 @@ Internet (HTTPS) → Render SSL Termination → Docker Container (HTTP:80) → a
 
 ## Prerequisites
 
-1. A Render account with a Blueprint connected to this repo's `render.yaml`
+1. A Render account, the Render CLI (v2.40+) logged in to the right workspace, and `RENDER_API_KEY` set
 
 ## Setup Instructions
 
-### 1. One-time Blueprint Setup
+### 1. Blueprint setup (done by the coding agent)
 
-Create a Blueprint in the Render dashboard pointing to `render.yaml` at the repo root:
-https://dashboard.render.com/select-repo?type=blueprint
+Ask Claude Code to deploy, or run `/generate-render-deploy api`. The agent
+generates the `render.yaml` entries, pushes, and creates and approves the
+Blueprint with the Render CLI (`render ea blueprints create` / `approve`).
+There is no dashboard step. See "Creating the Blueprint (CLI)" in the
+`render-deploys` skill.
 
 ### 2. Continuous Deployment
 
-After Blueprint setup, just push to `main`:
-
-```bash
-git push origin main
-```
-
-Render detects the push, builds the Docker image, and deploys automatically.
+After the Blueprint's first sync, every push to its branch deploys
+automatically: Render builds the Docker image and deploys it.
 
 ### 3. Verify Deployment
 
-Once deployed:
+Once deployed, use the service's URL from `render services --output json`
+(Render adds a random suffix to the subdomain, and may shorten it):
 
 ```bash
-curl https://api.onrender.com/health
+curl https://<your-api-subdomain>.onrender.com/health
 ```
 
 ## API Endpoints
@@ -68,13 +67,14 @@ cargo test -p api
 | Variable   | Description                                  | Required                                 |
 | ---------- | -------------------------------------------- | ---------------------------------------- |
 | `PORT`     | Port to listen on                            | No (default: 8080; Docker image sets 80) |
+| `ALLOWED_ORIGIN` | Comma-separated browser origins allowed via CORS (on Render, the static site's URL from `render.yaml`) | No (unset: same-origin only) |
 | `RUST_LOG` | `tracing` filter, e.g. `debug` or `api=trace` | No (default: `info`)                     |
 
 ## How It Works
 
 1. **Dockerfile**: Multi-stage build — compiles a release binary in `rust:1-bookworm`, then copies only that binary into `debian:bookworm-slim`
 2. **render.yaml**: Declares the web service with Docker environment and auto-deploy
-3. **Continuous Deployment**: Render watches the `main` branch and deploys on every push
+3. **Continuous Deployment**: Render watches the Blueprint's branch and deploys on every push
 
 ## Troubleshooting
 

@@ -8,9 +8,13 @@ React 19 + TypeScript single-page app built with Vite, routed with React Router
 new bun app beside it) with React; do not reintroduce a Rust/WASM UI framework.
 
 `bun run build` writes the static bundle to `dist/`, deployed as a Render static site
-(SPA-fallback rewrite; `/api/*` rewrite proxies to the `apps/api` service — see the
+(SPA-fallback rewrite). With `apps/api`, it calls the api service directly at the
+build-time `VITE_API_BASE_URL` (set from the api's public URL in `render.yaml`; see the
 `render-deploys` skill). In dev, Vite proxies `/api` and `/health` to axum on :8080
-(`server.proxy` in `vite.config.ts`; override the target with `API_ORIGIN`).
+(`server.proxy` in `vite.config.ts`, only when `apps/api` exists; override the target
+with `API_ORIGIN`). A static-site-only project runs `generators remove-api`, which
+deletes `src/components/ApiHello*` and `src/api/hello*` and takes `<ApiHello />` out of
+`src/pages/Home.tsx` — keep those names and that one-line usage so it keeps working.
 
 This is a bun project (`packageManager: bun@…` in `package.json`, committed `bun.lock`),
 not a cargo workspace member: the root cargo gates (`cargo build-all`, `cargo typecheck`,
@@ -50,7 +54,7 @@ From `apps/web` (requires Bun; run `bun install` once):
 ## Conventions
 
 - Add pages in `src/pages/`, register them in `src/routes.tsx`, link them from `App.tsx`; `App.tsx` stays a pure layout shell.
-- Fetch APIs by relative path (`/api/...`) through a function in `src/api/` that types the response, so the dev proxy, `cargo preview`, and the static site's prod `/api/*` rewrite all work. Mirror the Rust response struct in a TS `interface`.
+- Fetch APIs through a function in `src/api/` that types the response and requests `apiUrl('/api/...')`: empty `VITE_API_BASE_URL` (local) means same-origin through the dev / preview proxy; on Render it is the api's public URL (cross-origin, allowed by the api's CORS). Mirror the Rust response struct in a TS `interface`.
 - Function components + hooks, named exports. Style with Tailwind utility classes.
 - Test with Testing Library queries by role/text; stub `fetch` with `vi.stubGlobal` (unstubbed automatically after each test). Use `renderAt('/path')` for routing-level tests.
 - Commit `bun.lock`; add deps with `bun add <pkg>` (`-d` for build/test tooling). When bumping bun itself, update `packageManager` here and `BUN_VERSION` in `generators/src/commands/render_deploy.rs`.

@@ -2,9 +2,15 @@
 
 Minimal React single-page app: React 19 + TypeScript + Vite, React Router, and
 Tailwind CSS v4. Deployed in production as a Render static site from `dist/`
-(`bun run build`), with an `/api/*` rewrite proxying to `apps/api` (see the
+(`bun run build`). When the project keeps `apps/api`, the site calls it
+directly at the URL baked in from `VITE_API_BASE_URL` (see the
 `render-deploys` skill); in dev, the Vite proxy forwards `/api` and `/health`
-to axum on :8080.
+to axum on :8080. A static-site-only project removes the api and the api demo
+with `cargo run -p generators -- remove-api`.
+
+`VITE_API_BASE_URL` is read at build time. Unset (local dev, `cargo preview`),
+the app calls same-origin `/api/...`; on Render, `render.yaml` sets it to the
+api service's public URL.
 
 ## Commands
 
@@ -25,7 +31,7 @@ From `apps/web`:
 
 No env setup is needed for `cargo dev` or `cargo start`: the api defaults to
 :8080, the port the Vite proxy targets (`cargo preview` proxies the same
-paths, mirroring the static site's prod `/api/*` rewrite). If you run the api
+paths). If you run the api
 on a different `PORT`, start the web app with `API_ORIGIN=http://localhost:<PORT>`.
 
 ## Structure
@@ -34,7 +40,9 @@ on a different `PORT`, start the web app with `API_ORIGIN=http://localhost:<PORT
 - `src/App.tsx` — layout shell (nav + `<Outlet>`)
 - `src/routes.tsx` — route table: **add new pages here**
 - `src/pages/` — one component per route (tests colocated)
-- `src/api/` — typed fetch helpers for `apps/api`
+- `src/api/` — typed fetch helpers for `apps/api` (`apiUrl` prefixes `VITE_API_BASE_URL`)
+- `src/components/ApiHello.tsx` — the Home page's web → api demo (removed by `remove-api`)
+- `src/vite-env.d.ts` — types for the `VITE_` env vars the app reads
 - `src/index.css` — Tailwind v4 entry
 
 ## Extending
@@ -42,9 +50,8 @@ on a different `PORT`, start the web app with `API_ORIGIN=http://localhost:<PORT
 - New page: add `src/pages/Foo.tsx` (+ `Foo.test.tsx`), add
   `{ path: 'foo', element: <Foo /> }` to the children in `src/routes.tsx`,
   and link it from `App.tsx`.
-- New API call: add a typed function in `src/api/` that fetches a relative
-  path (`/api/...`) — rewritten to the api service in prod, proxied in dev.
-  If you add API routes outside `/api`, add them to the `proxy` in
-  `vite.config.ts`, to `xtask/src/preview.rs`, and to the rewrites in
-  `render.yaml`.
+- New API call: add a typed function in `src/api/` that fetches
+  `apiUrl('/api/...')` — the api service's URL in prod, same-origin and
+  proxied in dev. If you add API routes outside `/api`, add them to the
+  `proxy` in `vite.config.ts` and to `xtask/src/preview.rs`.
 - Packages: `bun add <pkg>` (`-d` for dev tooling); commit `bun.lock`.

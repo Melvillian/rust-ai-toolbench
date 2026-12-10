@@ -102,3 +102,36 @@ jobs:
       # clippy -D warnings + rustfmt --check + oxlint/prettier --check for apps/web.
       - name: Lint
         run: cargo lint-check
+
+  # The template's other supported shape: a static site only (free on Render).
+  # `remove-api` deletes apps/api and the web app's api demo; every gate must
+  # still pass afterwards, so that path can't silently rot.
+  static-only:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          components: clippy, rustfmt
+
+      # Version comes from `packageManager` in apps/web/package.json.
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: apps/web/package.json
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Remove the api
+        run: cargo run -p generators -- remove-api
+
+      - name: Build, typecheck, test and lint
+        run: |
+          cargo xtask build
+          cargo typecheck
+          cargo test-all
+          cargo lint-check

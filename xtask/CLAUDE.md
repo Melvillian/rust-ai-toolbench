@@ -9,12 +9,12 @@ Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/confi
 | Alias                     | Runs                                                                 |
 | ------------------------- | -------------------------------------------------------------------- |
 | `cargo build-all`         | `cargo build --workspace` then `bun run build` in `apps/web` (static site lands in `apps/web/dist`) |
-| `cargo dev`               | api (`cargo watch -x 'run -p api'` if installed, else `cargo run`) + `bun run dev` (Vite on :5173) |
-| `cargo dev-api`           | api only                                                             |
+| `cargo dev`               | api (`cargo watch -x 'run -p api'` if installed, else `cargo run`) + `bun run dev` (Vite on :5173); just `bun run dev` without `apps/api` |
+| `cargo dev-api`           | api only (errors without `apps/api`)                                 |
 | `cargo dev-web [-- args]` | `bun run dev args` only                                              |
 | `cargo dev-cli [-- args]` | `cargo run -p cli -- args`                                           |
-| `cargo start`             | `build-all`, then release api (:8080) + `preview` (:4173) together   |
-| `cargo preview`           | serves `apps/web/dist` with SPA fallback, proxies `/api` + `/health` to :8080 (mirrors the Render static site's rewrites) |
+| `cargo start`             | `build-all`, then release api (:8080) + `preview` (:4173) together; just `preview` without `apps/api` |
+| `cargo preview`           | serves `apps/web/dist` with SPA fallback, proxies `/api` + `/health` to :8080 (a local build calls the api same-origin) |
 | `cargo docker-build-api`  | `docker buildx build --platform linux/amd64 --load -t rust-ai-toolbench-api -f apps/api/Dockerfile .` (Render runs only linux/amd64; `buildx` so a missing plugin errors instead of falling back to the legacy builder) |
 | `cargo docker-start-api`  | `docker run --rm --init --platform linux/amd64 -p 8080:80 rust-ai-toolbench-api` |
 | `cargo lint-check`        | `cargo clippy --workspace --all-targets -- -D warnings` + `cargo fmt --all -- --check` + `bun run lint` |
@@ -23,6 +23,8 @@ Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/confi
 | `cargo test-all`          | `cargo test --workspace` + `bun run test` (Vitest)                    |
 
 Concurrent tasks forward Ctrl-C to every child and stop all of them if one exits.
+
+The api is optional: a static-site-only project removes `apps/api` (`generators remove-api`). `xtask::api::present` checks for `apps/api/Cargo.toml`; `dev` and `start` skip the api without it, and `dev-api` / `docker-*-api` fail with an explanation.
 
 ## Web app (bun) wiring
 

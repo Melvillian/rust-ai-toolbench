@@ -1,12 +1,15 @@
-//! `generators render-deploy <app-name> [--static]`
+//! `generators render-deploy <app-name> [--static [--api <app>]] [--web <app>]`
 //!
 //! Adds Render deployment config for an app in `apps/`: either a static-site
 //! entry in `render.yaml` (`--static`), or a Dockerfile plus a Docker web
-//! service entry (default).
+//! service entry (default). `--api` / `--web` wire a static site and its
+//! sibling api service to each other through `fromService` references, so a
+//! fresh Blueprint works on its first sync.
 
 use std::path::Path;
+use std::process::Command;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use clap::Args;
 
 /// Path of the blueprint file, relative to the repo root.
@@ -25,6 +28,16 @@ pub struct RenderDeployArgs {
     /// a bun project whose `bun run build` writes apps/<app-name>/dist)
     #[arg(long = "static")]
     pub is_static: bool,
+
+    /// (static sites only) Sibling api app this site calls. Sets the build-time
+    /// `VITE_API_BASE_URL` env var to that service's public URL.
+    #[arg(long = "api", value_name = "APP", requires = "is_static")]
+    pub api_app: Option<String>,
+
+    /// (web services only) Sibling static-site app that calls this service.
+    /// Sets the `ALLOWED_ORIGIN` env var (CORS) to that site's public URL.
+    #[arg(long = "web", value_name = "APP", conflicts_with = "is_static")]
+    pub web_app: Option<String>,
 }
 
 /// Result of [`append_to_render_yaml`].
@@ -36,52 +49,127 @@ pub enum AppendOutcome {
     AlreadyPresent,
 }
 
+/// What kind of entry to write, and which sibling (if any) it is wired to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryKind<'a> {
+    /// Static site; `api` is the sibling api app it calls.
+    Static { api: Option<&'a str> },
+    /// Docker web service; `web` is the sibling static site that calls it.
+    Docker { web: Option<&'a str> },
+}
+
 /// Run the command in the current directory (expected to be the repo root).
 pub fn run(args: &RenderDeployArgs) -> anyhow::Result<()> {
     let target = Path::new("apps").join(&args.app_name);
+    if !target.is_dir() {
+        bail!("{} does not exist", target.display());
+    }
+    for sibling in [&args.api_app, &args.web_app].into_iter().flatten() {
+        let dir = Path::new("apps").join(sibling);
+        if !dir.is_dir() {
+            bail!("sibling app {} does not exist", dir.display());
+        }
+    }
     println!("Adding Render deploy files to: {}", target.display());
+    if args.is_static && args.api_app.is_none() && Path::new("apps/api").is_dir() {
+        println!(
+            "⚠ apps/api exists but --api was not given, so this site won't be wired to it.\n  \
+             Web + api: rerun with --api api (and generate the api with --web {}).\n  \
+             Static site only: run `cargo run -p generators -- remove-api` first.",
+            args.app_name
+        );
+    }
 
     if !args.is_static {
         let dockerfile = target.join("Dockerfile");
-        std::fs::write(&dockerfile, dockerfile_content(&args.app_name))
-            .with_context(|| format!("failed to write {}", dockerfile.display()))?;
-        println!("✓ Created Dockerfile");
+        if dockerfile.exists() {
+            println!(
+                "⚠ {} already exists, leaving it unchanged",
+                dockerfile.display()
+            );
+        } else {
+            std::fs::write(&dockerfile, dockerfile_content(&args.app_name))
+                .with_context(|| format!("failed to write {}", dockerfile.display()))?;
+            println!("✓ Created Dockerfile");
+        }
     }
 
     let cwd = std::env::current_dir().context("failed to read current directory")?;
-    let repo_name = cwd
-        .file_name()
-        .and_then(|name| name.to_str())
-        .context("current directory has no usable name")?;
-    let service_name = service_name_for(repo_name, &args.app_name);
+    let repo_name = repo_name(&cwd)?;
+    let service_name = service_name_for(&repo_name, &args.app_name);
+    let kind = if args.is_static {
+        EntryKind::Static {
+            api: args.api_app.as_deref(),
+        }
+    } else {
+        EntryKind::Docker {
+            web: args.web_app.as_deref(),
+        }
+    };
 
     match append_to_render_yaml(
         &args.app_name,
-        repo_name,
+        &repo_name,
         Path::new(RENDER_YAML_PATH),
-        args.is_static,
+        kind,
     )? {
-        AppendOutcome::Written => println!("✓ Updated render.yaml"),
+        AppendOutcome::Written => println!("✓ Updated render.yaml (service: {service_name})"),
         AppendOutcome::AlreadyPresent => {
             println!("⚠ render.yaml already contains a service named '{service_name}', skipping");
         }
     }
 
     println!("\n✓ Render deploy files generated successfully!");
-    println!("\nNext steps:");
-    println!("1. Create a Blueprint in the Render dashboard pointing to render.yaml");
-    println!("   (one-time setup: https://dashboard.render.com/select-repo?type=blueprint)");
-    if args.is_static {
-        println!("2. If this app fetches same-origin /api/* from a sibling web service,");
-        println!("   fill in the commented rewrite in render.yaml with that service’s");
-        println!("   real .onrender.com URL (known after its first deploy)");
-    } else {
-        println!("2. Commit your changes:");
-        println!("   git add -A && git commit");
-    }
-    println!("3. Push to main to deploy:");
-    println!("   git push origin main");
+    print!("{NEXT_STEPS}");
     Ok(())
+}
+
+/// Printed after generating. The generator is run by a coding agent (via
+/// `/generate-render-deploy`), and the agent carries these steps out itself.
+pub const NEXT_STEPS: &str = "
+Next steps for the coding agent (do these yourself; do not hand them to the user):
+1. Generate every app's entry first (e.g. the api and the web app), then validate:
+   render blueprints validate render.yaml --output json
+2. Commit and push. Render reads the pushed branch, not the working tree.
+3. If no Blueprint exists for this repo yet, create one. It tracks the branch
+   you are on (use --branch to pick another):
+   render ea blueprints create --output json --confirm
+   then approve its first sync with the exs-... id it printed:
+   render ea blueprints approve <exs-id> --output json --confirm
+   If a Blueprint already exists, pushing is enough: auto-sync applies it.
+4. Watch the deploys until they are live (render services --output json,
+   render deploys list <srv-id> --output json), then curl the live URLs and
+   report them to the user.
+";
+
+/// Repository name for service naming: the last path segment of the `origin`
+/// remote URL, or the basename of `dir` when there is no usable remote (the
+/// directory name is wrong in worktrees and renamed clones).
+pub fn repo_name(dir: &Path) -> anyhow::Result<String> {
+    let remote = Command::new("git")
+        .args(["remote", "get-url", "origin"])
+        .current_dir(dir)
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .and_then(|out| String::from_utf8(out.stdout).ok());
+    if let Some(name) = remote.as_deref().and_then(repo_name_from_url) {
+        return Ok(name);
+    }
+    dir.file_name()
+        .and_then(|name| name.to_str())
+        .map(str::to_owned)
+        .context("current directory has no usable name and there is no origin remote")
+}
+
+/// Parse the repository name out of a Git remote URL, e.g.
+/// `git@github.com:acme/my-app.git` or `https://github.com/acme/my-app` →
+/// `my-app`.
+pub fn repo_name_from_url(url: &str) -> Option<String> {
+    let trimmed = url.trim().trim_end_matches('/');
+    let trimmed = trimmed.strip_suffix(".git").unwrap_or(trimmed);
+    let name = trimmed.rsplit(['/', ':']).next()?;
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Multi-stage Dockerfile that builds one workspace package and ships only
@@ -89,8 +177,9 @@ pub fn run(args: &RenderDeployArgs) -> anyhow::Result<()> {
 pub fn dockerfile_content(app_name: &str) -> String {
     format!(
         r#"# Stage 1: Build with the official Rust image (ships a C toolchain for any
-# crates with build scripts). reqwest uses rustls, so no OpenSSL headers are
-# required.
+# crates with build scripts). Nothing else needs installing: the workspace
+# pins the toolchain via rust-toolchain.toml and reqwest uses rustls, so no
+# OpenSSL headers are required.
 FROM rust:1-bookworm AS builder
 
 WORKDIR /app
@@ -132,12 +221,37 @@ pub fn service_name_for(repo_name: &str, app_name: &str) -> String {
     format!("{repo_name}-{app_name}")
 }
 
-/// Static sites have no fixed compute cost (a Docker web service is $7+/mo) and
-/// serve from Render's CDN. Frontend apps are bun projects (React + Vite by
-/// default). Render adds Bun to a native environment when `BUN_VERSION` is set,
-/// but does not document it for static sites, so the build falls back to
-/// running the pinned bun through `npx` (Node is always present).
-pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
+/// Static site entry. Static sites have no fixed compute cost (a Docker web
+/// service is $7+/mo) and serve from Render's CDN. Frontend apps are bun
+/// projects (React + Vite by default). Render adds Bun to a native environment
+/// when `BUN_VERSION` is set, but does not document it for static sites, so
+/// the build falls back to running the pinned bun through `npx` (Node is
+/// always present).
+///
+/// With `api_service`, the site's build-time `VITE_API_BASE_URL` is that
+/// service's public URL, and the build fails early if Render did not resolve it.
+pub fn static_site_entry(app_name: &str, service_name: &str, api_service: Option<&str>) -> String {
+    let (api_guard, api_env) = match api_service {
+        Some(api) => (
+            format!(
+                r#"
+      test -n "$VITE_API_BASE_URL" || {{ echo "VITE_API_BASE_URL is empty: the fromService reference to {api} did not resolve" >&2; exit 1; }}
+      &&"#
+            ),
+            format!(
+                r"      # The api's public onrender.com URL, baked into the bundle at build time.
+      # The app calls it directly (cross-origin); the api allows this site's
+      # origin through CORS (its ALLOWED_ORIGIN).
+      - key: VITE_API_BASE_URL
+        fromService:
+          type: web
+          name: {api}
+          envVarKey: RENDER_EXTERNAL_URL
+"
+            ),
+        ),
+        None => (String::new(), String::new()),
+    };
     format!(
         r#"
   - type: web
@@ -146,7 +260,7 @@ pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
     autoDeploy: true
     # BUN_VERSION asks Render for Bun; if this environment lacks it anyway, the
     # same version runs via npx (Node is always present).
-    buildCommand: >-
+    buildCommand: >-{api_guard}
       cd apps/{app_name}
       && if command -v bun >/dev/null; then BUN=bun; else BUN="npx --yes bun@$BUN_VERSION"; fi
       && $BUN install --frozen-lockfile
@@ -155,14 +269,7 @@ pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
     envVars:
       - key: BUN_VERSION
         value: "{BUN_VERSION}"
-    routes:
-      # Hybrid pattern: if this app fetches same-origin /api/* implemented by a
-      # sibling web service, uncomment and set the destination to that
-      # service's real .onrender.com URL (known only after its first deploy).
-      # Must come before the /* fallback — routes match in order.
-      # - type: rewrite
-      #   source: /api/*
-      #   destination: https://<repo>-api-<suffix>.onrender.com/api/*
+{api_env}    routes:
       # SPA fallback: existing files are served directly; everything else
       # rewrites to index.html. Remove for non-SPA (multi-page) sites.
       - type: rewrite
@@ -173,7 +280,25 @@ pub fn static_site_entry(app_name: &str, service_name: &str) -> String {
 }
 
 /// Docker web service entry; build and run come from the app's Dockerfile.
-pub fn docker_service_entry(app_name: &str, service_name: &str) -> String {
+/// With `web_service`, `ALLOWED_ORIGIN` is that static site's public URL, so
+/// the api's CORS layer accepts the site's requests.
+pub fn docker_service_entry(
+    app_name: &str,
+    service_name: &str,
+    web_service: Option<&str>,
+) -> String {
+    let cors = match web_service {
+        Some(web) => format!(
+            r"      # CORS: the static site's public URL, the only browser origin allowed.
+      - key: ALLOWED_ORIGIN
+        fromService:
+          type: web
+          name: {web}
+          envVarKey: RENDER_EXTERNAL_URL
+"
+        ),
+        None => String::new(),
+    };
     format!(
         r"
   - type: web
@@ -186,8 +311,8 @@ pub fn docker_service_entry(app_name: &str, service_name: &str) -> String {
       # Image-constant env vars (also baked into the Dockerfile; safe to repeat):
       - key: PORT
         value: 80
-      # Secrets: declare with `sync: false` and enter the value in the Render
-      # dashboard (encrypted, never committed). Example:
+{cors}      # Secrets: declare with `sync: false`; their values are supplied when the
+      # Blueprint sync is approved (never committed). Example:
       # - key: SOME_API_KEY
       #   sync: false
 "
@@ -201,13 +326,18 @@ pub fn append_to_render_yaml(
     app_name: &str,
     repo_name: &str,
     render_yaml_path: &Path,
-    is_static: bool,
+    kind: EntryKind<'_>,
 ) -> anyhow::Result<AppendOutcome> {
     let service_name = service_name_for(repo_name, app_name);
-    let entry = if is_static {
-        static_site_entry(app_name, &service_name)
-    } else {
-        docker_service_entry(app_name, &service_name)
+    let entry = match kind {
+        EntryKind::Static { api } => {
+            let api_service = api.map(|api| service_name_for(repo_name, api));
+            static_site_entry(app_name, &service_name, api_service.as_deref())
+        }
+        EntryKind::Docker { web } => {
+            let web_service = web.map(|web| service_name_for(repo_name, web));
+            docker_service_entry(app_name, &service_name, web_service.as_deref())
+        }
     };
 
     let existing = match std::fs::read_to_string(render_yaml_path) {
@@ -219,7 +349,10 @@ pub fn append_to_render_yaml(
         }
     };
 
-    if existing.contains(&format!("name: {service_name}")) {
+    // Match only a service's own `name:` (4-space indent, as generated), not
+    // the deeper-indented `name:` inside another service's fromService.
+    let own_name = format!("    name: {service_name}");
+    if existing.lines().any(|line| line.trim_end() == own_name) {
         return Ok(AppendOutcome::AlreadyPresent);
     }
 
@@ -239,6 +372,21 @@ mod tests {
     }
 
     #[test]
+    fn repo_name_parses_ssh_https_and_git_suffix() {
+        for url in [
+            "git@github.com:acme/my-app.git",
+            "git@github.com:acme/my-app",
+            "https://github.com/acme/my-app.git",
+            "https://github.com/acme/my-app",
+            "https://github.com/acme/my-app/",
+            "ssh://git@github.com/acme/my-app.git\n",
+        ] {
+            assert_eq!(repo_name_from_url(url).as_deref(), Some("my-app"), "{url}");
+        }
+        assert_eq!(repo_name_from_url(""), None);
+    }
+
+    #[test]
     fn dockerfile_builds_and_runs_the_named_package() {
         let content = dockerfile_content("svc");
         assert!(content.contains("cargo build --release --package svc --locked"));
@@ -249,7 +397,7 @@ mod tests {
 
     #[test]
     fn static_entry_has_static_runtime_publish_path_and_spa_fallback() {
-        let entry = static_site_entry("web", "repo-web");
+        let entry = static_site_entry("web", "repo-web", None);
         assert!(entry.contains("name: repo-web"));
         assert!(entry.contains("runtime: static"));
         assert!(entry.contains("staticPublishPath: apps/web/dist\n"));
@@ -259,17 +407,40 @@ mod tests {
         assert!(entry.contains("key: BUN_VERSION"));
         assert!(entry.contains(&format!("value: \"{BUN_VERSION}\"")));
         assert!(entry.contains("destination: /index.html"));
-        assert!(entry.contains("# - type: rewrite"));
+        assert!(!entry.contains("/api/*"));
+        assert!(!entry.contains("VITE_API_BASE_URL"));
+    }
+
+    #[test]
+    fn static_entry_with_api_wires_and_guards_api_base_url() {
+        let entry = static_site_entry("web", "repo-web", Some("repo-api"));
+        assert!(entry.contains("key: VITE_API_BASE_URL"));
+        assert!(entry.contains("name: repo-api"));
+        assert!(entry.contains("envVarKey: RENDER_EXTERNAL_URL"));
+        let guard = entry.find(r#"test -n "$VITE_API_BASE_URL""#).unwrap();
+        let build = entry.find("$BUN run build").unwrap();
+        assert!(guard < build, "the guard must run before the build");
+        // BUN_VERSION stays in the same envVars list as the api URL.
+        assert_eq!(entry.matches("envVars:").count(), 1);
     }
 
     #[test]
     fn docker_entry_points_at_dockerfile_and_health_check() {
-        let entry = docker_service_entry("api", "repo-api");
+        let entry = docker_service_entry("api", "repo-api", None);
         assert!(entry.contains("name: repo-api"));
         assert!(entry.contains("env: docker"));
         assert!(entry.contains("dockerfilePath: apps/api/Dockerfile"));
         assert!(entry.contains("healthCheckPath: /health"));
         assert!(entry.contains("value: 80"));
+        assert!(!entry.contains("ALLOWED_ORIGIN"));
+    }
+
+    #[test]
+    fn docker_entry_with_web_wires_allowed_origin() {
+        let entry = docker_service_entry("api", "repo-api", Some("repo-web"));
+        assert!(entry.contains("key: ALLOWED_ORIGIN"));
+        assert!(entry.contains("name: repo-web"));
+        assert!(entry.contains("envVarKey: RENDER_EXTERNAL_URL"));
     }
 
     #[test]
@@ -277,22 +448,29 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let yaml = dir.path().join("render.yaml");
 
-        let outcome = append_to_render_yaml("api", "repo", &yaml, false).unwrap();
+        let docker = EntryKind::Docker { web: Some("web") };
+        let outcome = append_to_render_yaml("api", "repo", &yaml, docker).unwrap();
         assert_eq!(outcome, AppendOutcome::Written);
         let first = std::fs::read_to_string(&yaml).unwrap();
         assert!(first.starts_with("services:\n"));
-        assert!(first.contains("name: repo-api"));
         assert_eq!(first.matches("name: repo-api").count(), 1);
+        assert!(
+            first.contains("name: repo-web"),
+            "fromService names the web service"
+        );
 
-        let outcome = append_to_render_yaml("api", "repo", &yaml, false).unwrap();
+        // The web service's name appears in the api's fromService reference;
+        // that must not count as an existing entry for `web`.
+        let outcome = append_to_render_yaml("api", "repo", &yaml, docker).unwrap();
         assert_eq!(outcome, AppendOutcome::AlreadyPresent);
         assert_eq!(std::fs::read_to_string(&yaml).unwrap(), first);
 
-        let outcome = append_to_render_yaml("web", "repo", &yaml, true).unwrap();
+        let web = EntryKind::Static { api: Some("api") };
+        let outcome = append_to_render_yaml("web", "repo", &yaml, web).unwrap();
         assert_eq!(outcome, AppendOutcome::Written);
         let second = std::fs::read_to_string(&yaml).unwrap();
         assert!(second.starts_with(first.trim_end()));
-        assert!(second.contains("name: repo-web"));
         assert!(second.contains("runtime: static"));
+        assert!(second.contains("key: VITE_API_BASE_URL"));
     }
 }
