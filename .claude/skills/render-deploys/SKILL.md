@@ -1,9 +1,36 @@
 ---
 name: render-deploys
-description: Render deploy concepts — deciding static site vs web service, the static-site (React/Vite via bun) and Docker (Rust) blueprint patterns, toolchain requirements, and workspace build order. Use when adding or editing render.yaml, deploying a new app to Render, running the render-deploy generator, debugging a Render build, or reproducing a Render build locally.
+description: Render deploy concepts — the template's two shapes (a static site only, free; or a static site + api), deciding static site vs web service, the static-site (React/Vite via bun) and Docker (Rust) blueprint patterns, wiring a static site to its api, creating and syncing the Blueprint with the Render CLI, toolchain requirements, and workspace build order. Use when adding or editing render.yaml, deploying a new app to Render, creating a Blueprint, removing the api for a static-only project, running the render-deploy generator, debugging a Render build, or reproducing a Render build locally.
 ---
 
 # Render deploy concepts
+
+## The template's two shapes
+
+Both are first class: pick one per project, then deploy it end to end with the
+CLI (see "Creating the Blueprint (CLI)").
+
+1. **Static site only — free.** One Render static site, no server. For any
+   app that needs no server at request time (see the decision below). Make the
+   repo static-only first, then generate one entry:
+
+   ```
+   cargo run -p generators -- remove-api
+   cargo run -p generators -- render-deploy web --static
+   ```
+
+   `remove-api` deletes `apps/api`, removes it from the workspace, and removes
+   the web app's api demo (`src/components/ApiHello.tsx`, `src/api/hello.ts`).
+   `cargo dev`, `cargo start` and the Vite config notice the missing api by
+   themselves. CI runs every gate on this shape too (the `static-only` job).
+2. **Static site + api (hybrid).** The static site plus the `apps/api` Docker
+   web service ($7+/mo on starter; `plan: free` exists but sleeps when idle).
+   Generate both entries, each naming its sibling:
+
+   ```
+   cargo run -p generators -- render-deploy api --web web
+   cargo run -p generators -- render-deploy web --static --api api
+   ```
 
 ## Decision: static site vs web service
 
@@ -27,29 +54,29 @@ every sibling app, not the framework:
    routes is a web service by definition.
 
 **A frontend that calls a same-repo API is still a static site** — that's the
-**hybrid pattern**, and it is this template's default shape: `apps/web`
-fetches `/api/hello`, so a derived repo deploys `apps/web` as a static site
-whose `routes` rewrite proxies `/api/*` to the `apps/api` web service. You pay
-only for the API. Static XOR web service is a false choice.
+**hybrid pattern** (shape 2): `apps/web` deploys as a static site that calls
+the `apps/api` web service directly (see "Wiring the static site to its api").
+You pay only for the API. Static XOR web service is a false choice.
 
 **Do not judge by the mere existence of a server app.** A server whose only
 routes are static-file serving, an SPA fallback, and health/info endpoints
 exists solely to host the SPA — delete it and go pure-static. Enumerate the
-routes; ignore the framework. Conversely, if a derived repo's frontend stops
-calling `/api/*`, delete `apps/api` and the rewrite, leaving a pure static
-site.
+routes; ignore the framework. Conversely, if a derived repo's frontend doesn't
+call `/api/*`, run `remove-api` and deploy shape 1.
 
 ## Generating the config
 
-Both paths go through the generator (see `/generate-render-deploy`):
+Both entry types go through the generator (see `/generate-render-deploy`):
 
-- **Static site:** `cargo run -p generators -- render-deploy web --static`
-  — appends a `runtime: static` entry to `render.yaml` (no Dockerfile). The
-  entry contains an SPA fallback rewrite and a commented hybrid `/api/*`
-  rewrite; fill in the api service's real `.onrender.com` URL (with Render's
-  random suffix, known only after that service's first deploy) to activate it.
-- **Web service:** `cargo run -p generators -- render-deploy api` —
-  writes `apps/api/Dockerfile` and appends an `env: docker` entry.
+- **Static site** (`--static`): appends a `runtime: static` entry to
+  `render.yaml` (no Dockerfile) with an SPA fallback rewrite. `--api <app>`
+  adds the `VITE_API_BASE_URL` wiring below. Without `--api`, it warns if
+  `apps/api` still exists (pass `--api`, or run `remove-api`).
+- **Web service** (default): writes `apps/<app>/Dockerfile` (unless one
+  already exists, which is left unchanged) and appends an `env: docker` entry.
+  `--web <app>` adds the `ALLOWED_ORIGIN` wiring below.
+- Services are named `<repo>-<app>`, where `<repo>` comes from the `origin`
+  remote URL (the folder name is only a fallback, and is wrong in worktrees).
 
 Static-site notes:
 
@@ -66,13 +93,92 @@ Static-site notes:
   `apps/web/package.json`.
 - Local parity: `cargo build-all` runs the same `bun install
   --frozen-lockfile` + `bun run build`; `cargo preview` serves
-  `apps/web/dist` with the same SPA fallback and `/api` proxy as the Render
-  rewrites.
+  `apps/web/dist` with the same SPA fallback, and proxies `/api` to the api
+  (a local build has no `VITE_API_BASE_URL`, so it calls the api same-origin).
 - Static sites cannot use `startCommand`/`dockerCommand`; static-only fields
-  are `staticPublishPath`, `routes`, and `headers`. Routes match in order —
-  the `/api/*` rewrite must precede the `/*` SPA fallback.
+  are `staticPublishPath`, `routes`, and `headers`. Routes match in order, so
+  any rewrite you add must precede the `/*` SPA fallback.
 - Render prefixes subdomain slugs that start with a digit (e.g. `2026-...` →
   `two026-...`); use a custom domain if the slug matters.
+
+## Wiring the static site to its api
+
+(Shape 2 only.) The two services live on different `onrender.com` subdomains,
+which Render assigns when it creates them: they can't be set in `render.yaml`,
+and Render adds a random suffix and may shorten the name. So nothing can
+hard-code the api's URL. Instead, `render.yaml` references it, and Render
+fills it in on every Blueprint sync, before the static site's first build:
+
+```yaml
+# static site: the api's public URL, baked into the bundle at build time
+envVars:
+  - key: VITE_API_BASE_URL
+    fromService: { type: web, name: <repo>-api, envVarKey: RENDER_EXTERNAL_URL }
+# api: the static site's public URL, the only browser origin CORS allows
+envVars:
+  - key: ALLOWED_ORIGIN
+    fromService: { type: web, name: <repo>-web, envVarKey: RENDER_EXTERNAL_URL }
+```
+
+- `apps/web` calls `apiUrl('/api/...')` (`src/api/hello.ts`), which prefixes
+  `import.meta.env.VITE_API_BASE_URL` (Vite only exposes `VITE_` vars). Unset
+  (local dev) → same-origin `/api/...` through the Vite / preview proxy.
+- `apps/api` allows the origins in `ALLOWED_ORIGIN` (comma-separated, no
+  wildcard) with a `tower-http` `CorsLayer`. Unset → no CORS (same-origin only).
+- The generated build command starts with a guard that fails the build if
+  `VITE_API_BASE_URL` is empty, so an unresolved reference fails loudly instead
+  of shipping a bundle that calls the wrong origin.
+- Build order between the two services doesn't matter: the URL exists from the
+  moment the service is created, and the web build only bakes in the string.
+- Trade-offs: requests are cross-origin (some send a preflight), and
+  `onrender.com` subdomains are separate sites, so cookie auth across the two
+  won't work (use bearer tokens, or custom domains on one parent domain). The
+  URL is baked in at build time; a Blueprint sync updates the reference and
+  rebuilds.
+
+What does **not** work (don't try these):
+
+- A static-site `routes` rewrite to the api: its `destination` must be a
+  literal URL, Blueprints don't interpolate values into it, and the api's URL
+  isn't known before the first sync, so it always needs a second push.
+- `fromService` with `property: host` / `port` / `hostport`: those are
+  private-network hostnames a browser can't reach.
+- Predicting the api's `onrender.com` subdomain from its service name.
+
+With a custom domain on each service (`domains:` in `render.yaml`), the URLs
+are known in advance; that's the right setup for a production app with its own
+domain.
+
+## Creating the Blueprint (CLI)
+
+The coding agent creates and syncs the Blueprint itself with the Render CLI
+(v2.40+), for either shape. There is no dashboard step and nothing to hand to
+the user. The Blueprint commands are early access, so they live under
+`render ea blueprints` (`create`, `plan`, `approve`, `update`);
+`render blueprints` only has `validate`. Always pass `--output json --confirm`.
+
+1. `render blueprints validate render.yaml --output json` — fix any errors.
+2. Commit and push: Render reads the pushed branch, not the working tree.
+3. `render ea blueprints create --output json --confirm` — uses the `origin`
+   remote and the **current branch** (`--branch` to choose another; `render ea
+   blueprints update <exs-id> --branch <b>` moves it later). It plans the first
+   sync but does not apply it. Check the planned actions in the output.
+4. `render ea blueprints approve <exs-id> --output json --confirm` — starts the
+   sync. If the plan needs values for `sync: false` env vars, the CLI writes
+   them as empty strings to `~/.render/state/manual-env-vars/<exs-id>.json`;
+   ask the user for each secret, fill them in, then approve.
+5. `render services --output json` shows the new services and their URLs;
+   `render deploys list <srv-id> --output json` shows build status, and
+   `render logs --resources <srv-id> --type build --output text` the build log.
+   When everything is live, curl it (the site's `/`, and the api's `/health`
+   for shape 2) and report the URLs to the user.
+
+After the first approval, auto-sync applies every push to the Blueprint's
+branch. To check a change before pushing it live, `render ea blueprints plan
+<exs-id> --output json` plans a sync without applying it.
+
+Deleting a Blueprint or a service is never part of this flow: only the user
+does that.
 
 ## Web service (Docker) concepts
 
@@ -100,12 +206,13 @@ Static-site notes:
 - **Build order:** Cargo orders workspace members by dependency automatically;
   `cargo build --workspace` and `cargo xtask build` need no manual step when a
   package or app is added.
-- **Blueprint sync:** pushing `render.yaml` changes to main creates/updates
-  services automatically (first-time repos need a one-time Blueprint
-  connection in the Render dashboard).
+- **Blueprint sync:** after the Blueprint's first approved sync, pushing
+  `render.yaml` changes to its branch creates/updates services automatically.
+  A repo with no Blueprint yet gets one from the CLI (see "Creating the
+  Blueprint (CLI)").
 - **Migrating a service between types:** changing `type`/`runtime`/`name` in
   the blueprint creates a NEW service; it never converts the old one.
-  Sequence: add the new service entry, sync, verify, move custom domains, then
-  delete the old service (removing its entry from `render.yaml` does not
-  destroy the running service — confirm deletion in the dashboard or via the
-  API).
+  Sequence: add the new service entry, sync, verify, move custom domains.
+  Removing the old entry from `render.yaml` does not destroy the running
+  service: it keeps running until the user deletes it. Tell the user which
+  service is no longer used; don't delete it yourself.

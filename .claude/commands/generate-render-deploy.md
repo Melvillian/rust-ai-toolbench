@@ -1,60 +1,96 @@
 ---
-description: Add a render.yaml service entry (static site or Docker web service) for an app in apps/
+description: Deploy an app in apps/ to Render — a static site only (free), or a static site + api — generating render.yaml and creating the Blueprint with the Render CLI
 arguments:
   - name: app-name
-    description: Name of the app directory under apps/ (e.g. my-service)
+    description: Name of the app directory under apps/ (e.g. web)
     required: true
 ---
 
-Add Render CD deployment capability to the app `apps/$ARGUMENTS.app-name`.
+Deploy the app `apps/$ARGUMENTS` to Render. You (the coding agent) do every
+step, including creating the Blueprint; don't hand any of it to the user.
 
 ## Steps
 
-1. First, verify that `apps/$ARGUMENTS.app-name` exists: a Rust app must be a workspace member in the root `Cargo.toml`; a frontend app must be a bun project (`package.json` + `bun.lock`, with a `build` script writing `dist/`). If neither, stop and tell the user.
+1. First, verify that `apps/$ARGUMENTS` exists: a Rust app must be a workspace member in the root `Cargo.toml`; a frontend app must be a bun project (`package.json` + `bun.lock`, with a `build` script writing `dist/`). If neither, stop and tell the user.
 
-2. **Decide static site vs web service.** Read the `render-deploys` skill and
-   run its decision heuristic against this app. Default to a static site;
-   only choose a Docker web service if the app genuinely needs a server at
-   request time (it implements API routes, request-time secrets, etc.).
-   Tell the user which you chose and why.
+2. **Pick the shape.** Read the `render-deploys` skill ("The template's two
+   shapes" and "Decision: static site vs web service") and run its heuristic
+   against this app and its siblings:
+   - **Static site only (free)** — the default whenever nothing needs a server
+     at request time. In this template that means the web app doesn't need
+     `apps/api`.
+   - **Static site + api** — when the web app calls `apps/api` (or another
+     app needs a server: API routes, request-time secrets, etc.).
 
-3. Run the render-deploy generator from the repo root (cargo builds it on demand).
+   Tell the user which shape you chose and why. If it isn't clear whether the
+   project needs the api, ask before running `remove-api`: it deletes code.
 
-   For a **static site** (the default for React frontend apps):
+3. Run the generator from the repo root (cargo builds it on demand).
+
+   **Static site only:**
 
    ```
-   cargo run -p generators -- render-deploy $ARGUMENTS.app-name --static
+   cargo run -p generators -- remove-api        # only if apps/api still exists
+   cargo run -p generators -- render-deploy $ARGUMENTS --static
    ```
 
-   For a **Docker web service**:
+   After `remove-api`, do the next steps it prints (update `Cargo.lock`, run
+   the gates, update docs that describe the api).
+
+   **Static site + api** (this template's `apps/web` + `apps/api`): generate
+   both entries, each naming its sibling, even if only one was asked for:
 
    ```
-   cargo run -p generators -- render-deploy $ARGUMENTS.app-name
+   cargo run -p generators -- render-deploy api --web web
+   cargo run -p generators -- render-deploy web --static --api api
+   ```
+
+   `--api` makes the site's build-time `VITE_API_BASE_URL` the api's public
+   URL; `--web` makes the api's CORS `ALLOWED_ORIGIN` the site's public URL.
+   Both are `fromService` references Render fills in on the first sync.
+
+   **A single Docker web service** (an app that is its own server):
+
+   ```
+   cargo run -p generators -- render-deploy $ARGUMENTS
    ```
 
 4. Verify the generated files:
 
    Static site:
-   - The root `render.yaml` has a new entry with `runtime: static`,
-     `staticPublishPath: apps/$ARGUMENTS.app-name/dist`, a `buildCommand`
-     that runs `bun install --frozen-lockfile && bun run build` in
-     `apps/$ARGUMENTS.app-name` (via `npx bun@$BUN_VERSION` if Render's
-     environment has no bun), a `BUN_VERSION` env var, and an SPA-fallback
-     rewrite. No Dockerfile is generated.
-   - If the app fetches same-origin `/api/*` from a sibling web service,
-     remind the user to fill in the commented `/api/*` rewrite with that
-     service's real `.onrender.com` URL after its first deploy.
+   - The root `render.yaml` has an entry with `runtime: static`,
+     `staticPublishPath: apps/<app>/dist`, a `buildCommand` that runs
+     `bun install --frozen-lockfile && bun run build` in `apps/<app>` (via
+     `npx bun@$BUN_VERSION` if Render's environment has no bun), a
+     `BUN_VERSION` env var, and an SPA-fallback rewrite. No Dockerfile.
+   - With `--api`: a `VITE_API_BASE_URL` env var from `fromService` and a
+     `test -n "$VITE_API_BASE_URL"` guard at the start of the `buildCommand`.
+   - Without `--api`: no warning about `apps/api` (if there is one, you
+     skipped `remove-api` or `--api`).
 
    Web service:
-   - `apps/$ARGUMENTS.app-name/Dockerfile` (rust:1-bookworm builder,
-     debian:bookworm-slim runtime running the release binary)
-   - The root `render.yaml` has a new service entry for `$ARGUMENTS.app-name`
-     with `healthCheckPath: /health`
+   - `apps/<app>/Dockerfile` (rust:1-bookworm builder, debian:bookworm-slim
+     runtime running the release binary). An existing Dockerfile is left
+     unchanged.
+   - The root `render.yaml` has a service entry with `healthCheckPath: /health`
+     (and, with `--web`, an `ALLOWED_ORIGIN` env var from `fromService`).
+
+   Service names are `<repo>-<app>`, with `<repo>` taken from the `origin`
+   remote. If they show a folder name instead (e.g. a worktree name), the repo
+   has no `origin` remote: stop and tell the user.
 
    Note: the generator does NOT write a per-app `.dockerignore` — the build
    context is the repo root, so the root `.dockerignore` governs.
 
-5. Show the user what was generated and remind them of next steps:
-   - If this is the first service in render.yaml, they need a one-time Blueprint
-     setup in the Render dashboard
-   - Otherwise, just `git push origin main` to deploy
+5. Deploy it. Follow "Creating the Blueprint (CLI)" in the `render-deploys`
+   skill:
+   - `render blueprints validate render.yaml --output json`
+   - Commit and push.
+   - If the repo has no Blueprint yet: `render ea blueprints create --output
+     json --confirm`, check the planned actions, then `render ea blueprints
+     approve <exs-id> --output json --confirm`. If it already has one, the push
+     is enough: auto-sync applies it.
+   - Watch the deploys until they are live (read the build logs if one fails,
+     fix, push again), then curl the live URLs.
+
+6. Tell the user what was generated, and give them the live URLs.

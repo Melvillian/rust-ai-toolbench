@@ -37,25 +37,37 @@ The README.md still describes the template this repo was created from ("This is 
 3. **Determine the project's purpose:** Ask the user for a one-to-two sentence explanation of what this project is for. You should almost always ask — only skip asking when the root directory name makes the purpose unambiguous.
 4. **Rewrite README.md:** Replace the title and intro with the project name and purpose; remove template-specific language; keep the Setup, Commands, and Environment variables sections — they describe this repo's mechanics and remain accurate. Keep the Features section only if it still reflects what the project uses.
 
-## 6. Build all packages and apps
+## 6. Choose the project's shape
+
+The template supports two shapes, both first class (see "The template's two shapes" in the `render-deploys` skill):
+
+- **Static site only** — free on Render; `apps/web` with no server.
+- **Static site + api** — `apps/web` plus the `apps/api` axum server (a paid Docker web service on Render).
+
+1. **Check whether this is still needed:** If `apps/api` no longer exists, the project is already static-only: report "already static-only" and skip to the next step.
+2. **Ask the user** which shape this project needs, using what they said about its purpose in step 5. Recommend **static site only** unless the project needs a server at request time (its own API routes, secrets used per request, websockets, background jobs).
+3. **Static site only:** run `cargo run -p generators -- remove-api` and follow the next steps it prints (except deploying, which is a separate task). Mention in the README that the project is a static site.
+4. **Static site + api:** change nothing.
+
+## 7. Build all packages and apps
 
 Run `cargo build-all` from the repo root. This runs `cargo build --workspace` (every member in dependency order) and then `bun run build` (Vite) for `apps/web`, writing the static site to `apps/web/dist`.
 
 - **If it fails:** Show the error output. Common causes: missing Bun (step 2), `bun.lock` out of date with `package.json` (run `bun install` in `apps/web`), compile or type errors in source code. Help the user diagnose.
 
-## 7. Run type checking
+## 8. Run type checking
 
 Run `cargo typecheck` (`cargo check --workspace --all-targets` + `tsc -b` for the web app).
 
 - **If it fails:** Show which crate(s) failed and the errors. This usually indicates a code issue, not a setup issue — inform the user.
 
-## 8. Run tests
+## 9. Run tests
 
 Run `cargo test-all` (`cargo test --workspace` + Vitest for the web app). No network, API keys, or browser are needed.
 
 - **If it fails:** Show the failing tests. Distinguish between test failures (code issue) and a broken toolchain (setup issue).
 
-## 9. Run linter
+## 10. Run linter
 
 Run `cargo lint-check`.
 
@@ -63,7 +75,7 @@ Run `cargo lint-check`.
 - **If it fails because clippy/rustfmt are missing:** Run `rustup component add clippy rustfmt`.
 - It also runs oxlint and `prettier --check` in `apps/web`; `cargo lint` fixes those too.
 
-## 10. Check environment variables
+## 11. Check environment variables
 
 Check for environment variables that packages in this repo may need at runtime. Do NOT create any files — just warn about what's missing.
 
@@ -79,7 +91,7 @@ Check for environment variables that packages in this repo may need at runtime. 
 
 No `.env` is needed to run the API server locally — it defaults to port 8080, which is what the Vite dev proxy targets. `apps/api/.env.example` exists only as a template for overriding `PORT`; mention it only if the user wants a non-default port (and note the web app must then be started with `API_ORIGIN=http://localhost:<PORT>`, read by `apps/web/vite.config.ts`).
 
-## 11. Summary
+## 12. Summary
 
 Print a summary table of all checks:
 
@@ -90,6 +102,7 @@ Print a summary table of all checks:
 | Docker                 | pass/warn    |
 | Update template name   | pass/fail    |
 | README rewritten       | pass/skipped |
+| Project shape          | static/api   |
 | Build                  | pass/fail    |
 | Type check             | pass/fail    |
 | Tests                  | pass/fail    |
@@ -98,10 +111,11 @@ Print a summary table of all checks:
 
 If everything passed, tell the user they're good to go and remind them of the key commands:
 
-- `cargo dev` — Start api and web dev servers together
-- `cargo start` — Build everything, then run the full stack: api (:8080) + web preview (:4173)
+- `cargo dev` — Start the web dev server (and the api, if the project has one)
+- `cargo start` — Build everything, then run the prod builds: web preview (:4173), plus the api (:8080) if the project has one
 - `cargo dev-cli -- hello` — Run the CLI
-- `cargo docker-build-api` / `cargo docker-start-api` — build and run the API in Docker
+- `cargo docker-build-api` / `cargo docker-start-api` — build and run the API in Docker (api projects only)
+- `/generate-render-deploy web` — deploy to Render (the agent creates the Blueprint with the Render CLI)
 - `cargo test-all` — Run all tests (Rust + web)
 - `cargo lint` — Lint and fix
 
@@ -112,7 +126,7 @@ If everything passed, tell the user they're good to go and remind them of the ke
 Update this skill when the repo's setup requirements change:
 
 - **New runtime dependency added** (e.g., a package starts requiring Redis or Postgres): add a check section before the summary.
-- **New environment variable required**: add it to section 10 with the package that uses it and whether it's required.
+- **New environment variable required**: add it to section 11 with the package that uses it and whether it's required.
 - **Rust or Bun version requirement changes**: update sections 1–2 (and `rust-toolchain.toml`, `packageManager` in `apps/web/package.json` — which CI's setup-bun reads — and `BUN_VERSION` in `generators/src/commands/render_deploy.rs`).
 - **New workspace crate added**: no build-script change needed — `cargo build --workspace` covers all members. If the new crate has unique prerequisites (native libraries, external services), add a check here.
 - **New cargo alias / xtask command added**: only update this skill if it represents a setup-critical step; otherwise add it to the "key commands" reminder if users should know about it.

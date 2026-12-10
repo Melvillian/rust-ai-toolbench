@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::Context;
 use clap::{Parser, Subcommand};
-use xtask::preview;
 use xtask::process::{Spec, run, run_all, run_concurrently};
 use xtask::web;
+use xtask::{api, preview};
 
 const API_IMAGE: &str = "rust-ai-toolbench-api";
 /// The only platform Render builds and runs (it has no Arm hosts).
@@ -25,7 +25,8 @@ struct Cli {
 enum Task {
     /// Build every workspace member, then build the React web app into apps/web/dist (`vite build`)
     Build,
-    /// Run the api (auto-reloading if cargo-watch is installed) and the Vite dev server together
+    /// Run the api (auto-reloading if cargo-watch is installed) and the Vite dev server
+    /// together; only the Vite dev server when the project has no api (static site only)
     Dev,
     /// Run only the api server (:8080)
     DevApi,
@@ -41,7 +42,8 @@ enum Task {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// Build everything, then run the full stack: api (:8080) + web preview (:4173)
+    /// Build everything, then run the full stack: api (:8080) + web preview (:4173);
+    /// only the web preview when the project has no api
     Start,
     /// Serve the production web build with an /api proxy (the `vite preview` stand-in)
     Preview {
@@ -176,9 +178,16 @@ async fn main() -> anyhow::Result<()> {
         Task::Build => run_all(&build_specs(&root)?).await,
         Task::Dev => {
             let web = dev_web_spec(&root, &[]).await?;
-            run_concurrently(&[dev_api_spec(), web]).await
+            if api::present(&root) {
+                run_concurrently(&[dev_api_spec(), web]).await
+            } else {
+                run(&web).await
+            }
         }
-        Task::DevApi => run(&dev_api_spec()).await,
+        Task::DevApi => {
+            api::require(&root, "dev-api")?;
+            run(&dev_api_spec()).await
+        }
         Task::DevWeb { args } => run(&dev_web_spec(&root, &args).await?).await,
         Task::DevCli { args } => {
             let mut all = vec!["run", "-p", "cli", "--"];
@@ -187,12 +196,17 @@ async fn main() -> anyhow::Result<()> {
         }
         Task::Start => {
             run_all(&build_specs(&root)?).await?;
-            let api = cargo(&["run", "--release", "-p", "api"]).env("PORT", "8080");
             let preview = Spec::new(std::env::current_exe()?.to_string_lossy(), ["preview"]);
-            run_concurrently(&[api, preview]).await
+            if api::present(&root) {
+                let api = cargo(&["run", "--release", "-p", "api"]).env("PORT", "8080");
+                run_concurrently(&[api, preview]).await
+            } else {
+                run(&preview).await
+            }
         }
         Task::Preview { port, dir, api } => preview::serve(root.join(dir), port, &api).await,
         Task::DockerBuildApi => {
+            api::require(&root, "docker-build-api")?;
             run(&Spec::new(
                 "docker",
                 // `buildx build` (not `build`): fails loudly if the buildx
@@ -215,6 +229,7 @@ async fn main() -> anyhow::Result<()> {
             .await
         }
         Task::DockerStartApi => {
+            api::require(&root, "docker-start-api")?;
             run(&Spec::new(
                 "docker",
                 [

@@ -2,7 +2,7 @@
 
 ## Overview
 
-axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_app() -> Router` factory, tested in-process via `tower::ServiceExt::oneshot`); `src/main.rs` is the tokio entrypoint that binds `0.0.0.0:$PORT`. API-only: it does NOT serve `apps/web` — the web app deploys as a Render static site whose `/api/*` rewrite proxies to this service (see the `render-deploys` skill). In dev, the Vite dev server (`apps/web`, `bun run dev`) proxies `/api` and `/health` here. Part of the Cargo workspace.
+axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_app(allowed_origins) -> Router` factory, tested in-process via `tower::ServiceExt::oneshot`); `src/main.rs` is the tokio entrypoint that binds `0.0.0.0:$PORT`. API-only: it does NOT serve `apps/web` — the web app deploys as a Render static site that calls this service cross-origin, allowed by a `tower-http` `CorsLayer` for the origins in `ALLOWED_ORIGIN` (see the `render-deploys` skill). The api is optional: a static-site-only project deletes this app with `generators remove-api`. In dev, the Vite dev server (`apps/web`, `bun run dev`) proxies `/api` and `/health` here. Part of the Cargo workspace.
 
 ## Endpoints
 
@@ -16,6 +16,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 ## Configuration
 
 - `PORT` - Listen port (dev: 8080 via `.env`; Docker sets 80)
+- `ALLOWED_ORIGIN` - Comma-separated browser origins allowed via CORS (on Render: the static site's URL, from `fromService` in `render.yaml`). Unset → no CORS; local dev is same-origin through the Vite proxy.
 - `RUST_LOG` - `tracing` env filter (default `info`)
 - `.env` is loaded by `dotenvy` at startup; real environment variables win.
 
@@ -30,7 +31,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 
 - **axum** (0.8) - HTTP router/server (`DefaultBodyLimit`, `method_not_allowed_fallback`)
 - **tokio** - Async runtime and TCP listener
-- **tower-http** - `TraceLayer` request logging
+- **tower-http** - `TraceLayer` request logging, `CorsLayer`
 - **serde** / **serde_json** - JSON response bodies
 - **chrono** - RFC 3339 timestamp for `/health`
 - **tracing** / **tracing-subscriber** - Structured logging

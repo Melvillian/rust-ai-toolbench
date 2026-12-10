@@ -1,5 +1,6 @@
 //! Binary entrypoint: loads `.env`, initialises tracing, and serves the router
-//! from [`app::create_app`] on `0.0.0.0:$PORT` (default 8080).
+//! from [`app::create_app`] on `0.0.0.0:$PORT` (default 8080), allowing the
+//! CORS origins in `ALLOWED_ORIGIN`.
 
 mod app;
 
@@ -26,10 +27,15 @@ async fn main() -> anyhow::Result<()> {
         None => DEFAULT_PORT,
     };
 
+    // Browser origins allowed to call the api cross-origin (the Render static
+    // site's URL, set in render.yaml via fromService). Unset → same-origin only.
+    let allowed_origins =
+        app::parse_allowed_origins(common_lib::get_env("ALLOWED_ORIGIN").as_deref())?;
+
     let listener = TcpListener::bind(("0.0.0.0", port)).await?;
     tracing::info!("Server listening on port {port}");
 
-    axum::serve(listener, app::create_app())
+    axum::serve(listener, app::create_app(allowed_origins))
         .with_graceful_shutdown(shutdown_signal())
         .await?;
 
