@@ -35,7 +35,7 @@ This creates:
 - A service entry in the root `render.yaml`, named `<repository-name>-<app-name>`, where the repository name comes from the `origin` remote URL (falling back to the directory name when there is no remote)
 - With `--api` / `--web`: `fromService` references that give the static site the api's URL (`VITE_API_BASE_URL`) and the api the site's origin (`ALLOWED_ORIGIN`), so the pair works on the Blueprint's first sync
 
-After generating, the coding agent validates `render.yaml`, pushes, and creates the Blueprint with the Render CLI (`render ea blueprints create`, then `approve`); see the `render-deploys` skill. Once the Blueprint exists, every push to its branch syncs automatically.
+After generating, the coding agent validates `render.yaml`, gets it onto `main`, and creates the Blueprint with the Render CLI (`render ea blueprints create --branch main`, then `approve`), asking you before each of those two commands; see the `render-deploys` skill. Once the Blueprint exists, every push to `main` syncs automatically.
 
 ### remove-api
 

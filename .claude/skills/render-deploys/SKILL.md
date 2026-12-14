@@ -159,23 +159,30 @@ domain.
 ## Creating the Blueprint (CLI)
 
 The coding agent creates and syncs the Blueprint itself with the Render CLI
-(v2.40+), for either shape. There is no dashboard step and nothing to hand to
-the user. The Blueprint commands are early access, so they live under
+(v2.40+), for either shape. There is no dashboard step; the user's part is to
+give the go-ahead before `create` and before `approve`. The Blueprint commands are early access, so they live under
 `render ea blueprints` (`create`, `plan`, `approve`, `update`);
 `render blueprints` only has `validate`.
 
 1. `render blueprints validate render.yaml --output json --confirm` — fix any errors.
-2. Commit and push: Render reads the pushed branch, not the working tree.
-3. `render ea blueprints create --output json --confirm` — uses the `origin`
-   remote and the **current branch** (`--branch` to choose another; `render ea
-   blueprints update <exs-id> --branch <b>` moves it later). It plans the first
-   sync but does not apply it. Check the planned actions in the output. The
+2. Commit and get `render.yaml` onto `main`: Render reads the pushed branch,
+   not the working tree, and the Blueprint tracks `main`.
+3. Tell the user you're about to create the Blueprint and wait for their
+   go-ahead. Then `render ea blueprints create --branch main --output json
+   --confirm` — always pass `--branch main`: without it the CLI uses the
+   **current branch**, and a Blueprint on a feature branch would deploy every
+   push to that branch (`render ea blueprints update <exs-id> --branch main`
+   fixes one created on the wrong branch). It uses the `origin` remote, and it
+   plans the first sync but does not apply it. Check the planned actions in
+   the output. The
    Blueprint is named after the repo (`--name` to choose); names must be
    unique in the workspace, and a clash only shows up at `approve` (409
    "Blueprint name … is already in use"). If the repo already has a Blueprint
    (e.g. for another branch), pass `--name`, or fix it afterwards with
    `render ea blueprints update <exs-id> --name <new-name>` and approve again.
-4. `render ea blueprints approve <exs-id> --output json --confirm` — starts the
+4. Show the user the planned actions (the services it will create; web
+   services are billable) and wait for their go-ahead. Then
+   `render ea blueprints approve <exs-id> --output json --confirm` — starts the
    sync. It fails if the services would exceed the workspace's service limit
    (`render blueprints validate` reports this too): tell the user, who decides
    what to remove. If the plan needs values for `sync: false` env vars, the CLI writes

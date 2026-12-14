@@ -21,7 +21,7 @@ See [xtask/CLAUDE.md](xtask/CLAUDE.md) for all [Cargo aliases](.cargo/config.tom
 
 ## Render
 
-Read the [render-deploys skill](.claude/skills/render-deploys/SKILL.md) before any Render work. Use the Render CLI only and verify the workspace first. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
+Read the [render-deploys skill](.claude/skills/render-deploys/SKILL.md) before any Render work. Use the Render CLI only and verify the workspace first. Always create Blueprints with `--branch main`. Ask the user before `create`, then show the plan and ask again before `approve` because services may incur charges. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
 
 ## Claude API
 

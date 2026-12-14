@@ -11,7 +11,7 @@ Two kinds of app live here:
 
 Every crate under `apps/` MUST:
 
-1. Be listed in the root `Cargo.toml` `[workspace] members` — cargo refuses to build a workspace with a missing member, so unlike `bun --filter` nothing can be silently skipped. `cargo build --workspace`, `cargo typecheck`, `cargo test --workspace`, and `cargo lint-check` therefore cover every app automatically.
+1. Be listed in the root `Cargo.toml` `[workspace] members` — cargo refuses to build a workspace with a missing member, so nothing can be silently skipped. `cargo build --workspace`, `cargo typecheck`, `cargo test --workspace`, and `cargo lint-check` therefore cover every app automatically.
 2. Use `[lints] workspace = true` so clippy pedantic + `-D warnings` apply uniformly.
 3. Inherit `version`, `edition`, `license`, `rust-version`, `repository` from `[workspace.package]` and take dependencies via `dep.workspace = true`.
 4. Have a `CLAUDE.md` describing its purpose, commands, and dependencies.

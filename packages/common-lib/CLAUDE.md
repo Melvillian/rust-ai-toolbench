@@ -9,7 +9,7 @@ Shared utility library providing formatters (bytes, counts, seconds), math helpe
 - `cargo build -p common-lib` - Compile the crate
 - `cargo test -p common-lib` - Run the colocated unit tests
 - `cargo clippy -p common-lib --all-targets -- -D warnings` - Lint (workspace lints: clippy all + pedantic)
-- `cargo check -p common-lib --no-default-features --target wasm32-unknown-unknown` - Verify the wasm build (needs `rustup target add wasm32-unknown-unknown`; the toolchain file no longer installs it)
+- `cargo check -p common-lib --no-default-features --target wasm32-unknown-unknown` - Verify the wasm build (needs `rustup target add wasm32-unknown-unknown`; `rust-toolchain.toml` does not install it)
 
 ## Key Files
 
