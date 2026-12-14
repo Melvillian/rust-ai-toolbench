@@ -2,7 +2,7 @@
 
 ## Overview
 
-Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/config.toml`). It is the Rust analogue of the TS repo's root `package.json` scripts: pure cargo tasks are cargo aliases, and anything that spawns several processes (dev servers, docker, the preview proxy) lives here. Library modules (`web`, `preview`, `process`) hold the testable pieces; `main.rs` is the clap CLI. The React app in `apps/web` is a bun project, not a workspace member, so every gate here also runs the matching `bun run <script>` in `apps/web`.
+Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/config.toml`). Pure cargo tasks are cargo aliases; anything that spawns several processes (dev servers, docker, the preview proxy) lives here. Library modules (`web`, `preview`, `process`) hold the testable pieces; `main.rs` is the clap CLI. The React app in `apps/web` is a bun project, not a workspace member, so every gate here also runs the matching `bun run <script>` in `apps/web`.
 
 ## Aliases → what they run
 

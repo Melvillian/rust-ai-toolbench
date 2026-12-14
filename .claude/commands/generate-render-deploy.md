@@ -7,7 +7,8 @@ arguments:
 ---
 
 Deploy the app `apps/$ARGUMENTS` to Render. You (the coding agent) do every
-step, including creating the Blueprint; don't hand any of it to the user.
+step, including creating the Blueprint; the user only gives the go-ahead before
+`render ea blueprints create` and before `approve` (step 5).
 
 ## Steps
 
@@ -85,11 +86,14 @@ step, including creating the Blueprint; don't hand any of it to the user.
 5. Deploy it. Follow "Creating the Blueprint (CLI)" in the `render-deploys`
    skill:
    - `render blueprints validate render.yaml --output json`
-   - Commit and push.
-   - If the repo has no Blueprint yet: `render ea blueprints create --output
-     json --confirm`, check the planned actions, then `render ea blueprints
-     approve <exs-id> --output json --confirm`. If it already has one, the push
-     is enough: auto-sync applies it.
+   - Commit, and get `render.yaml` onto `main` (the Blueprint tracks `main`).
+   - If the repo has no Blueprint yet: tell the user you're about to create
+     one and wait for their go-ahead, then run `render ea blueprints create
+     --branch main --output json --confirm`. Show the user the planned actions
+     (the services it will create, and that web services are billable), and
+     wait for their go-ahead before `render ea blueprints approve <exs-id>
+     --output json --confirm`. If the repo already has a Blueprint, the push
+     to `main` is enough: auto-sync applies it.
    - Watch the deploys until they are live (read the build logs if one fails,
      fix, push again), then curl the live URLs.
 

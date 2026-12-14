@@ -5,7 +5,7 @@
 React 19 + TypeScript single-page app built with Vite, routed with React Router
 (`react-router`, data-router API), styled with Tailwind CSS v4 (`@tailwindcss/vite`).
 **React is this repo's default frontend library** — build new frontend work here (or in a
-new bun app beside it) with React; do not reintroduce a Rust/WASM UI framework.
+new bun app beside it) with React, not a Rust/WASM UI framework.
 
 `bun run build` writes the static bundle to `dist/`, deployed as a Render static site
 (SPA-fallback rewrite). With `apps/api`, it calls the api service directly at the

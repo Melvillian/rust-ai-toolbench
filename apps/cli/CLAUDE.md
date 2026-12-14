@@ -10,7 +10,7 @@ Command-line tool built with clap 4 (derive API). Uses the workspace package `op
 - `cargo run -p cli -- summarize "text"` - Summarize text with OpenAI (`--model`, `--temperature`, `--max-tokens`; reads stdin when no text is given; needs `OPENAI_API_KEY`)
 - `cargo run -p cli -- --version` - Print the crate version
 - `cargo test -p cli` - Unit tests (`src/commands/*`) plus integration tests in `tests/cli.rs` that execute the built binary
-- `cargo build --release -p cli` - Produce a single self-contained binary at `target/release/cli` (the analogue of the TS `build:single`)
+- `cargo build --release -p cli` - Produce a single self-contained binary at `target/release/cli`
 - `cargo xtask dev-cli` - Run via the root workspace alias
 
 ## Dependencies

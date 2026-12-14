@@ -15,7 +15,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 
 ## Configuration
 
-- `PORT` - Listen port (dev: 8080 via `.env`; Docker sets 80)
+- `PORT` - Listen port (default 8080 when unset; Docker sets 80)
 - `ALLOWED_ORIGIN` - Comma-separated browser origins allowed via CORS (on Render: the static site's URL, from `fromService` in `render.yaml`). Unset → no CORS; local dev is same-origin through the Vite proxy.
 - `RUST_LOG` - `tracing` env filter (default `info`)
 - `.env` is loaded by `dotenvy` at startup; real environment variables win.
