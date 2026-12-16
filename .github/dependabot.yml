@@ -25,10 +25,14 @@ updates:
     cooldown:
       default-days: 7
     groups:
+      # Hegel is 0.x and breaks APIs in "minor" releases, so it gets its own PR.
+      hegel:
+        patterns: ["hegeltest*"]
       # Semver-compatible bumps land as one lockfile PR; major bumps
       # stay separate since they can need code changes.
       cargo-minor-patch:
         update-types: [minor, patch]
+        exclude-patterns: ["hegeltest*"]
 
   # The React web app (apps/web) resolves through its own bun.lock.
   - package-ecosystem: bun
