@@ -42,7 +42,10 @@ pub fn format_seconds(value: Option<f64>) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::format_seconds;
+    use super::{SECOND_UNITS, format_seconds};
+    use crate::formatters::format_unit::assert_output_matches_input;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn none_is_empty() {
@@ -65,5 +68,27 @@ mod tests {
     #[test]
     fn sub_millisecond_uses_ms() {
         assert_eq!(format_seconds(Some(0.000_25)), "0.25ms");
+    }
+
+    #[hegel::test]
+    fn prop_never_panics(tc: TestCase) {
+        let _ = format_seconds(tc.draw(gs::optional(gs::floats::<f64>())));
+    }
+
+    #[hegel::test]
+    fn prop_output_matches_input_to_three_digits(tc: TestCase) {
+        let value = tc.draw(gs::floats::<f64>().min_value(0.0).max_value(1e18));
+        assert_output_matches_input(&format_seconds(Some(value)), value, SECOND_UNITS);
+    }
+
+    #[test]
+    fn rounding_up_rolls_over_to_the_next_unit() {
+        assert_eq!(format_seconds(Some(59.99)), "1m");
+        assert_eq!(format_seconds(Some(604_799.0)), "1w");
+    }
+
+    #[test]
+    fn negative_values_format_by_magnitude() {
+        assert_eq!(format_seconds(Some(-5.0)), "-5s");
     }
 }

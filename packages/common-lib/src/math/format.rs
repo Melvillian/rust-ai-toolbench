@@ -37,6 +37,8 @@ pub fn format(value: Option<f64>) -> String {
 #[cfg(test)]
 mod tests {
     use super::format;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn none_is_empty() {
@@ -72,5 +74,27 @@ mod tests {
     fn non_finite_values() {
         assert_eq!(format(Some(f64::NAN)), "NaN");
         assert_eq!(format(Some(f64::INFINITY)), "Infinity");
+    }
+
+    #[hegel::test]
+    fn prop_never_panics(tc: TestCase) {
+        let _ = format(tc.draw(gs::optional(gs::floats::<f64>())));
+    }
+
+    #[hegel::test]
+    #[hegel::explicit_test_case(value = 4_398_046_511_104.062_5_f64)]
+    fn prop_output_parses_back(tc: TestCase) {
+        let value = tc.draw(gs::floats::<f64>().min_value(-1e15).max_value(1e15));
+        let output = format(Some(value));
+        let parsed: f64 = output.replace(',', "").parse().unwrap();
+        // Half of the 0.001 rounding step, plus up to half an ulp of `value`
+        // because the printed decimal need not be representable: at
+        // 4398046511104.0625 the output ends in .062, whose nearest f64 is
+        // 0.00098 from the input.
+        let slack = value.abs() * f64::EPSILON;
+        assert!(
+            (parsed - value).abs() <= 0.0005 + slack,
+            "{output:?} does not parse back to {value}"
+        );
     }
 }
