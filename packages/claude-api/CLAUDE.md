@@ -14,7 +14,7 @@ Thin, generic client for the Anthropic Messages API (`POST /v1/messages`). There
 ## Commands
 
 - `cargo build -p claude-api` - Compile
-- `cargo test -p claude-api` - Run tests (wiremock, no network)
+- `cargo test -p claude-api` - Run tests (wiremock, no network), including serde round-trip property tests (`prop_*`) in `src/types.rs`
 - `cargo clippy -p claude-api --all-targets -- -D warnings` - Lint
 
 ## Key Files
@@ -29,6 +29,7 @@ Thin, generic client for the Anthropic Messages API (`POST /v1/messages`). There
 - **serde / serde_json** - (de)serialisation
 - **dotenvy** - Load `ANTHROPIC_API_KEY` from `.env`
 - **common-lib** (workspace) - `get_env`
+- Dev: **wiremock** (mock API server), **tokio**, **hegeltest** (lib `hegel`, `serde_json` feature) for property tests
 
 ## Auto-Update Instructions
 
