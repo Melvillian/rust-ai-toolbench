@@ -1,0 +1,77 @@
+name: property-tests
+
+# Nightly randomized run of the Hegel property tests (`prop_*`). Pull requests
+# run the same tests with a fixed seed and 100 cases; this run uses a fresh
+# seed and 5,000 cases, so it is what finds new counterexamples.
+on:
+  schedule:
+    - cron: "30 7 * * *" # 07:30 UTC daily
+  workflow_dispatch:
+
+env:
+  CARGO_TERM_COLOR: always
+  # Override Hegel's CI profile, which fixes the seed.
+  HEGEL_DERANDOMIZE: "false"
+  HEGEL_TEST_CASES: "5000"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  property-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # rust-toolchain.toml pins the channel and components.
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # Plain cargo, not xtask: only the Rust tests run, so no Bun is needed.
+      # Bash steps run with `-eo pipefail`, so the step fails if cargo does.
+      - name: Property tests
+        run: cargo test --workspace --color never prop_ 2>&1 | tee property-tests.txt
+
+      # On failure (a counterexample, a compile error or the timeout), open (or
+      # comment on) a single tracking issue assigned to the repo owner. GitHub
+      # emails the assignee, so the report lands in their inbox.
+      - name: Report failure
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "The nightly property-test run failed in [run ${{ github.run_id }}]($RUN_URL)."
+            echo
+            echo '````'
+            # The tail holds the shrunk counterexample. 60,000 bytes keeps the
+            # body under GitHub's 65,536-character limit. Fall back to a
+            # placeholder if the tests never ran (e.g. the toolchain failed).
+            if [ -s property-tests.txt ]; then
+              tail -c 60000 property-tests.txt
+              # A run cut off by the timeout may not end in a newline; the
+              # closing fence needs a line of its own.
+              [ -z "$(tail -c 1 property-tests.txt)" ] || echo
+            else
+              echo "No test output; see the run log."
+            fi
+            echo '````'
+            echo
+            echo "Triage: see the Property tests section of packages/CLAUDE.md."
+          } > body.md
+
+          gh label create property-tests --color B60205 --description "Counterexamples from the nightly property-test run" --force
+          existing=$(gh issue list --label property-tests --state open --json number --jq '.[0].number')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body-file body.md
+          else
+            gh issue create --title "property tests: nightly run failed" --label property-tests \
+              --assignee "${{ github.repository_owner }}" --body-file body.md
+          fi
