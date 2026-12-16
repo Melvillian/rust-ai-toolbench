@@ -34,8 +34,13 @@ jobs:
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # Plain cargo, not xtask: only the Rust tests run, so no Bun is needed.
-      # Bash steps run with `-eo pipefail`, so the step fails if cargo does.
+      # `shell: bash` runs with `-eo pipefail`, so the step fails if cargo
+      # does; without it GitHub uses `bash -e` and `tee` hides the failure.
+      # The step's own timeout is below the job's, so a hung run fails this
+      # step (and still reaches the report step) instead of cancelling the job.
       - name: Property tests
+        shell: bash
+        timeout-minutes: 8
         run: cargo test --workspace --color never prop_ 2>&1 | tee property-tests.txt
 
       # On failure (a counterexample, a compile error or the timeout), open (or
