@@ -122,6 +122,8 @@ pub async fn serve(dir: PathBuf, port: u16, api_base: &str) -> anyhow::Result<()
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn classifies_proxy_paths() {
@@ -147,5 +149,33 @@ mod tests {
             proxy_target("http://localhost:8080", "/health", Some("")),
             "http://localhost:8080/health"
         );
+    }
+
+    #[hegel::test]
+    fn prop_proxy_target_joins_base_and_path_once(tc: TestCase) {
+        let slashes = tc.draw(gs::integers::<usize>().max_value(3));
+        let path = tc.draw(gs::from_regex("/[a-z0-9/_.-]{0,30}").fullmatch(true));
+        let query = tc.draw(gs::optional(
+            gs::from_regex("[a-z0-9=&]{0,20}").fullmatch(true),
+        ));
+        let base = format!("http://localhost:8080{}", "/".repeat(slashes));
+        let expected = match query.as_deref() {
+            Some(q) if !q.is_empty() => format!("http://localhost:8080{path}?{q}"),
+            _ => format!("http://localhost:8080{path}"),
+        };
+        assert_eq!(proxy_target(&base, &path, query.as_deref()), expected);
+    }
+
+    #[hegel::test]
+    fn prop_should_proxy_rejects_near_misses(tc: TestCase) {
+        let suffix = tc.draw(gs::from_regex("[a-z0-9_-]{1,10}").fullmatch(true));
+        assert!(!should_proxy(&format!("/api{suffix}")));
+        assert!(!should_proxy(&format!("/health{suffix}")));
+    }
+
+    #[hegel::test]
+    fn prop_should_proxy_accepts_everything_under_api(tc: TestCase) {
+        let rest = tc.draw(gs::text());
+        assert!(should_proxy(&format!("/api/{rest}")));
     }
 }

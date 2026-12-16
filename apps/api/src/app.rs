@@ -140,6 +140,8 @@ mod tests {
     use tower::ServiceExt;
 
     use super::{create_app, parse_allowed_origins};
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     const WEB_ORIGIN: &str = "https://repo-web.onrender.com";
 
@@ -326,6 +328,48 @@ mod tests {
         assert!(
             !res.headers()
                 .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        );
+    }
+
+    #[test]
+    fn only_separators_and_blanks_is_no_origins() {
+        assert_eq!(
+            parse_allowed_origins(Some(" , ,")).unwrap(),
+            Vec::<HeaderValue>::new()
+        );
+    }
+
+    #[hegel::test]
+    fn prop_parse_allowed_origins_never_panics(tc: TestCase) {
+        let raw = tc.draw(gs::optional(gs::text()));
+        let _ = parse_allowed_origins(raw.as_deref());
+    }
+
+    #[hegel::test]
+    fn prop_parse_allowed_origins_returns_the_origins_in_order(tc: TestCase) {
+        let origin =
+            gs::from_regex("https?://[a-z0-9]([a-z0-9.-]{0,20}[a-z0-9])?(:[1-9][0-9]{0,3})?")
+                .fullmatch(true);
+        let origins = tc.draw(gs::vecs(origin).max_size(5));
+        let padding = || gs::sampled_from(&["", " ", "\t"]);
+        let mut raw = String::new();
+        for (i, origin) in origins.iter().enumerate() {
+            if i > 0 {
+                raw.push_str(tc.draw(gs::sampled_from(&[",", ",,", ", ,"])));
+            }
+            raw.push_str(tc.draw(padding()));
+            raw.push_str(origin);
+            raw.push_str(&"/".repeat(tc.draw(gs::integers::<usize>().max_value(2))));
+            raw.push_str(tc.draw(padding()));
+        }
+        let expected: Vec<HeaderValue> = origins
+            .iter()
+            .map(|origin| HeaderValue::from_str(origin).unwrap())
+            .collect();
+        assert_eq!(
+            parse_allowed_origins(Some(&raw)).unwrap(),
+            expected,
+            "{raw:?}"
         );
     }
 }
