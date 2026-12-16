@@ -24,6 +24,24 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::round_to;
+    use hegel::TestCase;
+    use hegel::generators as gs;
+
+    #[hegel::test]
+    fn prop_finite_input_gives_finite_output(tc: TestCase) {
+        let value = tc.draw(gs::floats::<f64>().allow_nan(false).allow_infinity(false));
+        let digits = tc.draw(gs::integers::<u32>());
+        assert!(round_to(value, digits).is_finite());
+    }
+
+    #[hegel::test]
+    fn prop_rounding_is_idempotent(tc: TestCase) {
+        let value = tc.draw(gs::floats::<f64>().allow_nan(false).allow_infinity(false));
+        let digits = tc.draw(gs::integers::<u32>().min_value(1).max_value(15));
+        let once = round_to(value, digits);
+        tc.assume(once.is_finite());
+        assert_eq!(round_to(once, digits), once);
+    }
 
     #[test]
     fn rounds_large_values_down_to_significant_digits() {
