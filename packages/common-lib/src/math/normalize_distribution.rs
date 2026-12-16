@@ -13,6 +13,9 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::normalize_distribution;
+    use crate::math::sum::sum;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn scales_to_unit_sum() {
@@ -33,5 +36,24 @@ mod tests {
         let out = normalize_distribution(&[0.0, 0.0]);
         assert_eq!(out.len(), 2);
         assert!(out.iter().all(|v| !v.is_finite()));
+    }
+
+    #[hegel::test]
+    fn prop_normalises_to_unit_sum(tc: TestCase) {
+        let positive = gs::floats::<f64>().min_value(1e-6).max_value(1e6);
+        let values = tc.draw(gs::vecs(positive).min_size(1).max_size(64));
+        let out = normalize_distribution(&values);
+        assert_eq!(out.len(), values.len());
+        assert!(
+            out.iter().all(|entry| (0.0..=1.0).contains(entry)),
+            "{out:?}"
+        );
+        assert!((sum(&out) - 1.0).abs() <= 1e-9, "{out:?}");
+    }
+
+    #[hegel::test]
+    fn prop_never_panics(tc: TestCase) {
+        let values = tc.draw(gs::vecs(gs::floats::<f64>()).max_size(64));
+        assert_eq!(normalize_distribution(&values).len(), values.len());
     }
 }
