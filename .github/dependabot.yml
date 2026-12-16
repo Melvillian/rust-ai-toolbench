@@ -1,12 +1,18 @@
 version: 2
 
+# Version updates run monthly, and wait 7 days after a release before
+# proposing it, so a yanked or compromised release is usually caught first.
+# Security updates are enabled in the repo settings: they ignore this
+# schedule and the cooldown, and open as soon as an advisory matches.
 updates:
   # Workflow actions are pinned to commit SHAs (see workflows/CLAUDE.md);
   # Dependabot bumps the SHA and its trailing `# vX.Y.Z` comment together.
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -15,7 +21,9 @@ updates:
   - package-ecosystem: cargo
     directory: /
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       # Semver-compatible bumps land as one lockfile PR; major bumps
       # stay separate since they can need code changes.
@@ -26,7 +34,9 @@ updates:
   - package-ecosystem: bun
     directory: /apps/web
     schedule:
-      interval: weekly
+      interval: monthly
+    cooldown:
+      default-days: 7
     groups:
       bun-minor-patch:
         update-types: [minor, patch]
