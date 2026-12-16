@@ -16,6 +16,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+# serde_json: generators for the `serde_json::Value` fields in the type round-trips.
+hegeltest = { workspace = true, features = ["serde_json"] }
 tokio.workspace = true
 wiremock.workspace = true
 

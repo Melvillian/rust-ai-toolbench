@@ -249,6 +249,9 @@ impl Message {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hegel::TestCase;
+    use hegel::extras::serde_json as json_gs;
+    use hegel::generators as gs;
 
     #[test]
     fn fallbacks_serialises_as_default_string() {
@@ -332,5 +335,143 @@ mod tests {
             serde_json::to_string(&tool).unwrap(),
             r#"{"name":"t","input_schema":{}}"#
         );
+    }
+
+    // Generators for every type that derives both Serialize and Deserialize.
+    // Each draws its fields over their whole domain, enum variants included.
+
+    #[hegel::composite]
+    fn role(tc: &TestCase) -> Role {
+        tc.draw(gs::sampled_from(&[Role::User, Role::Assistant]))
+    }
+
+    #[hegel::composite]
+    fn message_param(tc: &TestCase) -> MessageParam {
+        MessageParam {
+            role: tc.draw(role()),
+            content: tc.draw(json_gs::values()),
+        }
+    }
+
+    #[hegel::composite]
+    fn tool(tc: &TestCase) -> Tool {
+        Tool {
+            name: tc.draw(gs::text()),
+            description: tc.draw(gs::optional(gs::text())),
+            input_schema: tc.draw(json_gs::values()),
+        }
+    }
+
+    #[hegel::composite]
+    fn fallbacks(tc: &TestCase) -> Fallbacks {
+        tc.draw(gs::sampled_from(&[Fallbacks::Default]))
+    }
+
+    #[hegel::composite]
+    fn content_block(tc: &TestCase) -> ContentBlock {
+        match tc.draw(gs::integers::<u8>().max_value(2)) {
+            0 => ContentBlock::Text {
+                text: tc.draw(gs::text()),
+            },
+            1 => ContentBlock::ToolUse {
+                id: tc.draw(gs::text()),
+                name: tc.draw(gs::text()),
+                input: tc.draw(json_gs::values()),
+            },
+            _ => ContentBlock::Other,
+        }
+    }
+
+    #[hegel::composite]
+    fn stop_reason(tc: &TestCase) -> StopReason {
+        tc.draw(gs::sampled_from(&[
+            StopReason::EndTurn,
+            StopReason::MaxTokens,
+            StopReason::StopSequence,
+            StopReason::ToolUse,
+            StopReason::PauseTurn,
+            StopReason::Refusal,
+            StopReason::Other,
+        ]))
+    }
+
+    #[hegel::composite]
+    fn usage(tc: &TestCase) -> Usage {
+        Usage {
+            input_tokens: tc.draw(gs::integers::<u64>()),
+            output_tokens: tc.draw(gs::integers::<u64>()),
+            cache_creation_input_tokens: tc.draw(gs::optional(gs::integers::<u64>())),
+            cache_read_input_tokens: tc.draw(gs::optional(gs::integers::<u64>())),
+        }
+    }
+
+    #[hegel::composite]
+    fn message(tc: &TestCase) -> Message {
+        Message {
+            id: tc.draw(gs::text()),
+            kind: tc.draw(gs::text()),
+            role: tc.draw(role()),
+            model: tc.draw(gs::text()),
+            content: tc.draw(gs::vecs(content_block()).max_size(8)),
+            stop_reason: tc.draw(gs::optional(stop_reason())),
+            stop_sequence: tc.draw(gs::optional(gs::text())),
+            usage: tc.draw(usage()),
+        }
+    }
+
+    fn assert_round_trips<T>(value: &T)
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let json = serde_json::to_value(value).unwrap();
+        assert_eq!(&serde_json::from_value::<T>(json).unwrap(), value);
+    }
+
+    #[hegel::test]
+    fn prop_role_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(role()));
+    }
+
+    #[hegel::test]
+    fn prop_message_param_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(message_param()));
+    }
+
+    #[hegel::test]
+    fn prop_tool_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(tool()));
+    }
+
+    #[hegel::test]
+    fn prop_fallbacks_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(fallbacks()));
+    }
+
+    #[hegel::test]
+    fn prop_content_block_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(content_block()));
+    }
+
+    #[hegel::test]
+    fn prop_stop_reason_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(stop_reason()));
+    }
+
+    #[hegel::test]
+    fn prop_usage_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(usage()));
+    }
+
+    #[hegel::test]
+    fn prop_message_round_trips(tc: TestCase) {
+        assert_round_trips(&tc.draw(message()));
+    }
+
+    #[hegel::test]
+    fn prop_message_deserialise_never_panics(tc: TestCase) {
+        let text = tc.draw(gs::text());
+        let _ = serde_json::from_str::<Message>(&text);
+        let value = tc.draw(json_gs::values());
+        let _ = serde_json::from_value::<Message>(value);
     }
 }
