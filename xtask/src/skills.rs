@@ -1,12 +1,12 @@
 //! `cargo xtask skills`: vendor the agent skills pinned in the root
-//! `Cargo.toml` into `.claude/skills/<name>`. One entry per skill:
+//! `Cargo.toml` into `.agents/skills/<name>`. One entry per skill:
 //!
 //! ```toml
 //! [workspace.metadata.skills]
 //! hegel = { git = "https://github.com/hegeldev/hegel-skill", rev = "<40-char sha>", path = "skills/hegel", license = "LICENSE" }
 //! ```
 //!
-//! Every entry is fetched and checked before anything in `.claude/skills`
+//! Every entry is fetched and checked before anything in `.agents/skills`
 //! changes. Skills not listed in the manifest are left alone.
 
 use std::collections::BTreeMap;
@@ -19,7 +19,7 @@ use anyhow::{Context, ensure};
 use serde::Deserialize;
 
 /// Where vendored skills land, relative to the workspace root.
-pub const OUT_DIR: &str = ".claude/skills";
+pub const OUT_DIR: &str = ".agents/skills";
 
 /// One `[workspace.metadata.skills]` entry.
 #[derive(Debug, Deserialize)]
@@ -94,7 +94,7 @@ pub fn vendor(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reject any entry that could escape `.claude/skills`, pass options to git,
+/// Reject any entry that could escape `.agents/skills`, pass options to git,
 /// or point somewhere other than an exact GitHub commit.
 pub fn validate(name: &str, skill: &Skill) -> anyhow::Result<()> {
     ensure!(

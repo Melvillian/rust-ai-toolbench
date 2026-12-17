@@ -68,7 +68,7 @@ enum Task {
     LintCheck,
     /// clippy --fix + rustfmt + oxlint --fix/prettier --write
     Lint,
-    /// Vendor the agent skills pinned in [workspace.metadata.skills] into .claude/skills
+    /// Vendor the agent skills pinned in [workspace.metadata.skills] into .agents/skills
     Skills,
 }
 

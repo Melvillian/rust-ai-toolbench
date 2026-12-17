@@ -21,7 +21,7 @@ Dev orchestration binary invoked as `cargo xtask <task>` (alias in `.cargo/confi
 | `cargo lint`              | `cargo clippy … --fix` + `cargo fmt --all` + `bun run lint:fix`       |
 | `cargo typecheck`         | `cargo check --workspace --all-targets` + `bun run typecheck`         |
 | `cargo test-all`          | `cargo test --workspace` + `bun run test` (Vitest)                    |
-| `cargo xtask skills`      | vendors the agent skills pinned in `[workspace.metadata.skills]` (root `Cargo.toml`) into `.claude/skills/<name>` |
+| `cargo xtask skills`      | vendors the agent skills pinned in `[workspace.metadata.skills]` (root `Cargo.toml`) into `.agents/skills/<name>` |
 
 Concurrent tasks forward Ctrl-C to every child and stop all of them if one exits.
 
@@ -33,7 +33,7 @@ The api is optional: a static-site-only project removes `apps/api` (`generators 
 
 ## Vendored agent skills
 
-`xtask::skills` reads the pins through `cargo metadata`. It validates every entry and refuses anything that could escape `.claude/skills`, be read by git as an option, or is not an exact `https://github.com/<owner>/<repo>` commit. It fetches each pin into a scratch directory under `target/`, refuses symlinks and submodules, and stages all of them before replacing any skill directory. Skills not in the manifest are left alone. To bump a skill, change its `rev` (every entry from that repo), run `cargo xtask skills`, and read the diff before committing. Design and limits: [docs/skills-vendoring-handoff.md](../docs/skills-vendoring-handoff.md).
+`xtask::skills` reads the pins through `cargo metadata`. It validates every entry and refuses anything that could escape `.agents/skills`, be read by git as an option, or is not an exact `https://github.com/<owner>/<repo>` commit. It fetches each pin into a scratch directory under `target/`, refuses symlinks and submodules, and stages all of them before replacing any skill directory. Skills not in the manifest are left alone. To bump a skill, change its `rev` (every entry from that repo), run `cargo xtask skills`, and read the diff before committing. Design and limits: [docs/skills-vendoring-handoff.md](../docs/skills-vendoring-handoff.md).
 
 ## Commands
 

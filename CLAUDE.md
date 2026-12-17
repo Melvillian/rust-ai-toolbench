@@ -22,11 +22,13 @@ See [xtask/CLAUDE.md](xtask/CLAUDE.md) for all [Cargo aliases](.cargo/config.tom
 
 ## Agent skills
 
-Third-party skills in `.claude/skills` (currently `hegel` and `hegel-review`) are vendored by `cargo xtask skills` from the pins in `[workspace.metadata.skills]` in the root `Cargo.toml`. Never edit them by hand: bump the `rev` and re-run. Read the diff before merging, because these are instructions agents follow. See [xtask/CLAUDE.md](xtask/CLAUDE.md#vendored-agent-skills).
+Every repo skill lives in `.agents/skills/<name>/SKILL.md`. That is the shared location that Codex and other agents read. Claude Code only reads `.claude/skills`, so `.claude/skills` is a symlink to `../.agents/skills`. Put new skills in `.agents/skills`, and never make `.claude/skills` a real directory again: that would hide its skills from every other agent.
+
+Third-party skills (currently `hegel` and `hegel-review`) are vendored by `cargo xtask skills` from the pins in `[workspace.metadata.skills]` in the root `Cargo.toml`. Never edit them by hand: bump the `rev` and re-run. Read the diff before merging, because these are instructions agents follow. See [xtask/CLAUDE.md](xtask/CLAUDE.md#vendored-agent-skills).
 
 ## Render
 
-Read the [render-deploys skill](.claude/skills/render-deploys/SKILL.md) before any Render work. Use the Render CLI only and verify the workspace first. Always create Blueprints with `--branch main`. Ask the user before `create`, then show the plan and ask again before `approve` because services may incur charges. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
+Read the [render-deploys skill](.agents/skills/render-deploys/SKILL.md) before any Render work. Use the Render CLI only and verify the workspace first. Always create Blueprints with `--branch main`. Ask the user before `create`, then show the plan and ask again before `approve` because services may incur charges. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
 
 ## Claude API
 

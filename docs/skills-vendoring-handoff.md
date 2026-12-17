@@ -6,7 +6,7 @@ Vendor third-party coding-agent skills into this repo from a declarative list, w
 
 ## Decision
 
-A skill is just a directory in a git repo, so no package manager is needed. Pins live in the root `Cargo.toml` under `[workspace.metadata.skills]`. Cargo ignores `workspace.metadata`, but `cargo metadata` returns it as JSON. A `skills` task in the xtask reads the pins, fetches each one, checks it, and installs it into `.claude/skills/<name>`. Vendored files are committed.
+A skill is just a directory in a git repo, so no package manager is needed. Pins live in the root `Cargo.toml` under `[workspace.metadata.skills]`. Cargo ignores `workspace.metadata`, but `cargo metadata` returns it as JSON. A `skills` task in the xtask reads the pins, fetches each one, checks it, and installs it into `.agents/skills/<name>`. Vendored files are committed.
 
 The task lives in the existing xtask because that is the smallest option, not for compatibility (backwards compatibility is not a constraint here). The task costs one enum variant and one match arm. It reuses the clap CLI and dependencies the xtask already has (`anyhow`, `serde`, `serde_json`, `tempfile`). A standalone binary would need its own argument parsing and manifest, and would be no more reliable.
 
@@ -23,21 +23,32 @@ Implemented on 2026-12-17, and the manual Hegel sync was retired. Verified in th
 
 - `cargo xtask skills` vendored `hegel` and `hegel-review` at `88dc42e`. The skill files came out byte-identical to the manually vendored copies. The only differences were the intended ones: `hegel/UPSTREAM` is gone (the pin in `Cargo.toml` replaces it), and `hegel-review` gained the `LICENSE` it was missing.
 - A second run changed nothing further.
-- A missing path, a path that is a file, a directory without `SKILL.md`, a `..` path, and a SHA that does not exist upstream each failed before anything in `.claude/skills` changed.
+- After all skills moved to `.agents/skills` with `.claude/skills` as a symlink, `claude -p` and `codex exec` run in this repo both listed `hegel`, `hegel-review`, `render-deploys`, and `setup`.
+- A missing path, a path that is a file, a directory without `SKILL.md`, a `..` path, and a SHA that does not exist upstream each failed before anything in `.agents/skills` changed.
 - Unit tests cover manifest validation, and local-repo tests cover symlink rejection. `cargo clippy -p xtask --all-targets -- -D warnings`, `cargo fmt --all -- --check`, and `cargo test -p xtask` all pass.
+
+## Where skills live
+
+All repo skills, vendored and first-party, live in `.agents/skills/<name>/`. Codex reads only `.agents/skills`: it scans from the working directory up to the repo root, follows symlinked skill folders, and never reads `.claude/skills` ([Codex skills docs](https://learn.chatgpt.com/docs/build-skills)). Copilot, Gemini CLI, and OpenCode are reported to use the same location. Claude Code reads only `.claude/skills` ([Claude Code skills docs](https://code.claude.com/docs/en/skills)). So `.claude/skills` is a single symlink to `../.agents/skills`, and any skill added to `.agents/skills` reaches every agent with nothing to keep in sync.
+
+Claude Code's docs say a symlinked `.claude/skills/<name>` works, but are silent on a symlinked `.claude/skills` directory. It was tested on 2026-12-17: `claude -p` and `codex exec` each listed a skill that existed only in `.agents/skills`. If a future Claude Code version stops following the directory link, fall back to one symlink per skill (`.claude/skills/<name>` -> `../../.agents/skills/<name>`), which is documented. That fallback has a cost: every new skill needs its own link.
+
+Git stores the link as a symlink. Windows checkouts need `core.symlinks=true` (and Developer Mode) to get a real link.
+
+`.claude/commands/` is Claude-only. Codex has no project-level equivalent, so anything there that other agents should use belongs in a skill instead.
 
 ## Design
 
 The task has two phases.
 
-1. **Check and stage (nothing in `.claude/skills` changes).** It validates every manifest entry. Then, for each entry, it does a depth-1 fetch of `rev` into a fresh scratch directory under `target/`, checks the upstream tree, checks out only `path`, and moves the result into a staging directory. Any failure stops the run here.
-2. **Install.** For each entry, it removes `.claude/skills/<name>` and renames the staged directory into its place.
+1. **Check and stage (nothing in `.agents/skills` changes).** It validates every manifest entry. Then, for each entry, it does a depth-1 fetch of `rev` into a fresh scratch directory under `target/`, checks the upstream tree, checks out only `path`, and moves the result into a staging directory. Any failure stops the run here.
+2. **Install.** For each entry, it removes `.agents/skills/<name>` and renames the staged directory into its place.
 
 Security checks. These cover the three high-severity review findings:
 
 | Risk | Check |
 |---|---|
-| A manifest key or `path` escaping `.claude/skills` (for example `"../../packages"`, an absolute path, `""`, `"."`) and the recursive delete hitting it | Names must be lowercase letters, digits and `-`, starting with a letter or digit. `path` and `license` must be relative, with no empty, `.`, `..` or `.git` parts. All of this is checked for every entry before any fetch. |
+| A manifest key or `path` escaping `.agents/skills` (for example `"../../packages"`, an absolute path, `""`, `"."`) and the recursive delete hitting it | Names must be lowercase letters, digits and `-`, starting with a letter or digit. `path` and `license` must be relative, with no empty, `.`, `..` or `.git` parts. All of this is checked for every entry before any fetch. |
 | A `git` or `rev` value that git parses as an option (`--upload-pack=…`) or a non-HTTPS transport | `git` must be exactly `https://github.com/<owner>/<repo>`. `rev` must be a full 40-character lowercase SHA. Tags and branches are refused. `fetch` gets `--` before the URL. After the fetch, `FETCH_HEAD` must equal `rev`. |
 | Upstream symlinks pulling local files into the repo (`fs::copy` follows links) | Before checkout, `git ls-tree -r FETCH_HEAD:<path>` must list only mode `100644`/`100755` files. Symlinks (`120000`) and submodules (`160000`) are refused. The `FETCH_HEAD:<path>` lookup fails if `path` is reached through a symlinked directory. There is no file copy: the checked-out directory is renamed into place. The license is read with `git cat-file blob`, so a symlinked `LICENSE` can only become a file containing its target's name. |
 | Pathspec magic in `path` | Every git call runs with `GIT_LITERAL_PATHSPECS=1`. |
@@ -45,7 +56,7 @@ Security checks. These cover the three high-severity review findings:
 
 What it does not cover, on purpose (simplicity first):
 
-- **Install is not atomic across skills.** Phase 2 only fails on local filesystem errors. If it does, `git restore .claude/skills` puts back the committed copies.
+- **Install is not atomic across skills.** Phase 2 only fails on local filesystem errors. If it does, `git restore .agents/skills` puts back the committed copies.
 - **Concurrent runs.** Each run gets its own scratch directory, but two runs installing at once can collide. Don't run it twice at once.
 - **No pruning.** Removing a manifest entry leaves its directory. Delete it by hand.
 - **One fetch per entry.** `hegel` and `hegel-review` come from the same commit but are fetched separately.
@@ -59,7 +70,7 @@ The `xtask` crate (clap CLI, edition 2024, workspace lints), the `cargo xtask` a
 Put this after `[workspace.dependencies]`:
 
 ```toml
-# Agent skills vendored into .claude/skills by `cargo xtask skills`.
+# Agent skills vendored into .agents/skills by `cargo xtask skills`.
 [workspace.metadata.skills]
 hegel = { git = "https://github.com/hegeldev/hegel-skill", rev = "88dc42e0751539d8c68208a8210f70f34f3e275d", path = "skills/hegel", license = "LICENSE" }
 hegel-review = { git = "https://github.com/hegeldev/hegel-skill", rev = "88dc42e0751539d8c68208a8210f70f34f3e275d", path = "skills/hegel-review", license = "LICENSE" }
@@ -100,7 +111,7 @@ pub mod skills;
 Add a variant to `enum Task`:
 
 ```rust
-    /// Vendor the agent skills pinned in [workspace.metadata.skills] into .claude/skills
+    /// Vendor the agent skills pinned in [workspace.metadata.skills] into .agents/skills
     Skills,
 ```
 
@@ -114,14 +125,14 @@ Add the dispatch arm in `main`:
 
 ```rust
 //! `cargo xtask skills`: vendor the agent skills pinned in the root
-//! `Cargo.toml` into `.claude/skills/<name>`. One entry per skill:
+//! `Cargo.toml` into `.agents/skills/<name>`. One entry per skill:
 //!
 //! ```toml
 //! [workspace.metadata.skills]
 //! hegel = { git = "https://github.com/hegeldev/hegel-skill", rev = "<40-char sha>", path = "skills/hegel", license = "LICENSE" }
 //! ```
 //!
-//! Every entry is fetched and checked before anything in `.claude/skills`
+//! Every entry is fetched and checked before anything in `.agents/skills`
 //! changes. Skills not listed in the manifest are left alone.
 
 use std::collections::BTreeMap;
@@ -134,7 +145,7 @@ use anyhow::{Context, ensure};
 use serde::Deserialize;
 
 /// Where vendored skills land, relative to the workspace root.
-pub const OUT_DIR: &str = ".claude/skills";
+pub const OUT_DIR: &str = ".agents/skills";
 
 /// One `[workspace.metadata.skills]` entry.
 #[derive(Debug, Deserialize)]
@@ -209,7 +220,7 @@ pub fn vendor(root: &Path) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Reject any entry that could escape `.claude/skills`, pass options to git,
+/// Reject any entry that could escape `.agents/skills`, pass options to git,
 /// or point somewhere other than an exact GitHub commit.
 pub fn validate(name: &str, skill: &Skill) -> anyhow::Result<()> {
     ensure!(
@@ -471,16 +482,16 @@ mod tests {
 ### 6. Retire the manual Hegel sync (done)
 
 - Delete `scripts/sync-hegel-skill.sh` and `.github/workflows/sync-hegel-skill.yml`.
-- Run `cargo xtask skills`. Expect exactly two changes in `.claude/skills`: `hegel/UPSTREAM` deleted, and `hegel-review/LICENSE` added.
+- Run `cargo xtask skills`. Expect exactly two changes in `.agents/skills`: `hegel/UPSTREAM` deleted, and `hegel-review/LICENSE` added.
 - Docs: in `.github/workflows/CLAUDE.md`, replace the `sync-hegel-skill.yml` entry. Add `cargo xtask skills` to the alias table in `xtask/CLAUDE.md`, and move `serde_json`/`tempfile` out of its dev-dependencies line. Add a line to the root `CLAUDE.md` saying that vendored skills come from `[workspace.metadata.skills]` and must not be edited by hand.
 
 ## Usage
 
-- **Vendor or re-vendor:** `cargo xtask skills`, then commit `.claude/skills`.
+- **Vendor or re-vendor:** `cargo xtask skills`, then commit `.agents/skills`.
 - **Update a skill:** change its `rev` (every entry from that repo, so they stay in step), run `cargo xtask skills`, read the diff, and commit. The pin bump and the skill diff land in the same commit.
 - **Add a skill:** add a line to `[workspace.metadata.skills]` and run the command.
-- **Remove a skill:** delete its line and delete `.claude/skills/<name>` by hand.
-- Skills in `.claude/skills` that are not in the manifest (`setup`, `render-deploys`) are left alone. Don't give a manifest entry the same name as a local skill: it would replace it.
+- **Remove a skill:** delete its line and delete `.agents/skills/<name>` by hand.
+- Skills in `.agents/skills` that are not in the manifest (`setup`, `render-deploys`) are left alone. Don't give a manifest entry the same name as a local skill: it would replace it.
 
 ## Known limits
 
@@ -493,5 +504,5 @@ mod tests {
 ## Open follow-ups (not built yet)
 
 1. **Automated bump PRs (GitHub Actions).** Dependabot cannot do this (see Rejected alternatives). Add a monthly workflow with `workflow_dispatch`. For each distinct `git` URL in the manifest, it picks the newest default-branch commit that is at least 7 days old (matching the cooldown in `.github/dependabot.yml`). It rewrites every `rev` for that repo, runs `cargo xtask skills`, and opens a PR with the upstream compare link. Dependabot's `github-actions` ecosystem keeps that workflow's action pins current. PRs opened with the workflow token don't trigger `ci.yml`, so close and reopen them to run the checks.
-2. **CI drift check.** In a clean checkout: `cargo xtask skills && git add --force -- .claude/skills && git diff --cached --exit-code HEAD -- .claude/skills`. Staging with `--force` catches new and gitignored files, which plain `git diff` misses. This adds a github.com fetch to PR CI.
+2. **CI drift check.** In a clean checkout: `cargo xtask skills && git add --force -- .agents/skills && git diff --cached --exit-code HEAD -- .agents/skills`. Staging with `--force` catches new and gitignored files, which plain `git diff` misses. This adds a github.com fetch to PR CI.
 3. **Review policy.** A skill bump changes instructions that agents follow, and possibly bundled scripts. Read the diff before merging, and never automerge.
