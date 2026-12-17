@@ -32,8 +32,10 @@ The api is optional: a static-site-only project removes `apps/api` (`generators 
 
 ## Commands
 
-- `cargo test -p xtask` - unit tests + the preview-server integration test
+- `cargo test -p xtask` - unit tests (including `prop_*` property tests for the preview proxy) + the preview-server integration test
 - `cargo clippy -p xtask --all-targets -- -D warnings` - Lint
+
+Dev-dependencies: `serde_json`, `tempfile`, `hegeltest` (lib `hegel`, property tests).
 
 ## Auto-Update Instructions
 

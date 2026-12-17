@@ -239,15 +239,15 @@ pub fn static_site_entry(app_name: &str, service_name: &str, api_service: Option
       &&"#
             ),
             format!(
-                r"      # The api's public onrender.com URL, baked into the bundle at build time.
+                r#"      # The api's public onrender.com URL, baked into the bundle at build time.
       # The app calls it directly (cross-origin); the api allows this site's
       # origin through CORS (its ALLOWED_ORIGIN).
       - key: VITE_API_BASE_URL
         fromService:
           type: web
-          name: {api}
+          name: "{api}"
           envVarKey: RENDER_EXTERNAL_URL
-"
+"#
             ),
         ),
         None => (String::new(), String::new()),
@@ -255,7 +255,7 @@ pub fn static_site_entry(app_name: &str, service_name: &str, api_service: Option
     format!(
         r#"
   - type: web
-    name: {service_name}
+    name: "{service_name}"
     runtime: static
     autoDeploy: true
     # BUN_VERSION asks Render for Bun; if this environment lacks it anyway, the
@@ -289,20 +289,20 @@ pub fn docker_service_entry(
 ) -> String {
     let cors = match web_service {
         Some(web) => format!(
-            r"      # CORS: the static site's public URL, the only browser origin allowed.
+            r#"      # CORS: the static site's public URL, the only browser origin allowed.
       - key: ALLOWED_ORIGIN
         fromService:
           type: web
-          name: {web}
+          name: "{web}"
           envVarKey: RENDER_EXTERNAL_URL
-"
+"#
         ),
         None => String::new(),
     };
     format!(
-        r"
+        r#"
   - type: web
-    name: {service_name}
+    name: "{service_name}"
     env: docker
     autoDeploy: true
     dockerfilePath: apps/{app_name}/Dockerfile
@@ -315,7 +315,7 @@ pub fn docker_service_entry(
       # Blueprint sync is approved (never committed). Example:
       # - key: SOME_API_KEY
       #   sync: false
-"
+"#
     )
 }
 
@@ -350,9 +350,15 @@ pub fn append_to_render_yaml(
     };
 
     // Match only a service's own `name:` (4-space indent, as generated), not
-    // the deeper-indented `name:` inside another service's fromService.
-    let own_name = format!("    name: {service_name}");
-    if existing.lines().any(|line| line.trim_end() == own_name) {
+    // the deeper-indented `name:` inside another service's fromService. Names
+    // are written quoted (so YAML never reads one like `1e-5` as a number);
+    // earlier versions wrote them bare, so accept both.
+    let quoted = format!("    name: \"{service_name}\"");
+    let bare = format!("    name: {service_name}");
+    if existing
+        .lines()
+        .any(|line| line.trim_end() == quoted || line.trim_end() == bare)
+    {
         return Ok(AppendOutcome::AlreadyPresent);
     }
 
@@ -365,6 +371,8 @@ pub fn append_to_render_yaml(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn service_name_prefixes_repo_name() {
@@ -398,7 +406,7 @@ mod tests {
     #[test]
     fn static_entry_has_static_runtime_publish_path_and_spa_fallback() {
         let entry = static_site_entry("web", "repo-web", None);
-        assert!(entry.contains("name: repo-web"));
+        assert!(entry.contains(r#"name: "repo-web""#));
         assert!(entry.contains("runtime: static"));
         assert!(entry.contains("staticPublishPath: apps/web/dist\n"));
         assert!(entry.contains("cd apps/web\n"));
@@ -415,7 +423,7 @@ mod tests {
     fn static_entry_with_api_wires_and_guards_api_base_url() {
         let entry = static_site_entry("web", "repo-web", Some("repo-api"));
         assert!(entry.contains("key: VITE_API_BASE_URL"));
-        assert!(entry.contains("name: repo-api"));
+        assert!(entry.contains(r#"name: "repo-api""#));
         assert!(entry.contains("envVarKey: RENDER_EXTERNAL_URL"));
         let guard = entry.find(r#"test -n "$VITE_API_BASE_URL""#).unwrap();
         let build = entry.find("$BUN run build").unwrap();
@@ -427,7 +435,7 @@ mod tests {
     #[test]
     fn docker_entry_points_at_dockerfile_and_health_check() {
         let entry = docker_service_entry("api", "repo-api", None);
-        assert!(entry.contains("name: repo-api"));
+        assert!(entry.contains(r#"name: "repo-api""#));
         assert!(entry.contains("env: docker"));
         assert!(entry.contains("dockerfilePath: apps/api/Dockerfile"));
         assert!(entry.contains("healthCheckPath: /health"));
@@ -439,7 +447,7 @@ mod tests {
     fn docker_entry_with_web_wires_allowed_origin() {
         let entry = docker_service_entry("api", "repo-api", Some("repo-web"));
         assert!(entry.contains("key: ALLOWED_ORIGIN"));
-        assert!(entry.contains("name: repo-web"));
+        assert!(entry.contains(r#"name: "repo-web""#));
         assert!(entry.contains("envVarKey: RENDER_EXTERNAL_URL"));
     }
 
@@ -453,9 +461,9 @@ mod tests {
         assert_eq!(outcome, AppendOutcome::Written);
         let first = std::fs::read_to_string(&yaml).unwrap();
         assert!(first.starts_with("services:\n"));
-        assert_eq!(first.matches("name: repo-api").count(), 1);
+        assert_eq!(first.matches(r#"name: "repo-api""#).count(), 1);
         assert!(
-            first.contains("name: repo-web"),
+            first.contains(r#"name: "repo-web""#),
             "fromService names the web service"
         );
 
@@ -472,5 +480,193 @@ mod tests {
         assert!(second.starts_with(first.trim_end()));
         assert!(second.contains("runtime: static"));
         assert!(second.contains("key: VITE_API_BASE_URL"));
+    }
+
+    #[test]
+    fn number_like_service_names_stay_strings() {
+        // Unquoted, YAML reads `0e-0` as the float 0.0 (found by
+        // prop_static_entry_is_one_valid_service with repo "0e", app "0").
+        for entry in [
+            static_site_entry("0", "0e-0", Some("1e-5")),
+            docker_service_entry("0", "0e-0", Some("1e-5")),
+        ] {
+            let services = parse_services(&format!("services:\n{entry}"));
+            assert_eq!(services[0]["name"].as_str(), Some("0e-0"), "{entry}");
+            let sibling = services[0]["envVars"]
+                .as_sequence()
+                .unwrap()
+                .iter()
+                .find_map(|var| var["fromService"]["name"].as_str());
+            assert_eq!(sibling, Some("1e-5"), "{entry}");
+        }
+    }
+
+    #[test]
+    fn append_recognises_unquoted_names_from_earlier_versions() {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = dir.path().join("render.yaml");
+        let earlier = "services:\n\n  - type: web\n    name: repo-api\n    env: docker\n";
+        std::fs::write(&yaml, earlier).unwrap();
+        let docker = EntryKind::Docker { web: None };
+        let outcome = append_to_render_yaml("api", "repo", &yaml, docker).unwrap();
+        assert_eq!(outcome, AppendOutcome::AlreadyPresent);
+        assert_eq!(std::fs::read_to_string(&yaml).unwrap(), earlier);
+    }
+
+    /// A Render service name: lowercase letters, digits and inner hyphens.
+    fn render_name() -> gs::RegexGenerator {
+        gs::from_regex("[a-z0-9]([a-z0-9-]{0,20}[a-z0-9])?").fullmatch(true)
+    }
+
+    /// A GitHub owner or repository name segment.
+    fn repo_segment(tc: &TestCase) -> String {
+        let name = tc.draw(gs::from_regex("[A-Za-z0-9._-]{1,30}").fullmatch(true));
+        // GitHub rejects "." as a name, and a name ending in ".git" cannot be
+        // told apart from the ".git" suffix the URL forms add.
+        // Case-sensitive on purpose: `repo_name_from_url` strips only ".git".
+        #[allow(clippy::case_sensitive_file_extension_comparisons)]
+        let ends_with_git = name.ends_with(".git");
+        tc.assume(!ends_with_git && name != ".");
+        name
+    }
+
+    /// Names from a two-letter alphabet, so that one is often a prefix of
+    /// another (`r-a`, `r-ab`).
+    fn tiny_name() -> gs::RegexGenerator {
+        gs::from_regex("[ab]{1,3}").fullmatch(true)
+    }
+
+    fn parse_services(yaml: &str) -> Vec<serde_yaml::Value> {
+        let doc: serde_yaml::Value = serde_yaml::from_str(yaml).unwrap();
+        doc["services"].as_sequence().unwrap().clone()
+    }
+
+    /// The single `envVars` item with key `key`, asserting there is exactly one.
+    fn env_var<'a>(service: &'a serde_yaml::Value, key: &str) -> &'a serde_yaml::Value {
+        let matching: Vec<_> = service["envVars"]
+            .as_sequence()
+            .unwrap()
+            .iter()
+            .filter(|var| var["key"].as_str() == Some(key))
+            .collect();
+        assert_eq!(matching.len(), 1, "{key} in {service:?}");
+        matching[0]
+    }
+
+    #[hegel::test]
+    fn prop_repo_name_round_trips_through_every_url_shape(tc: TestCase) {
+        let owner = repo_segment(&tc);
+        let name = repo_segment(&tc);
+        for base in [
+            format!("git@github.com:{owner}/{name}"),
+            format!("https://github.com/{owner}/{name}"),
+        ] {
+            for suffix in ["", ".git"] {
+                for slash in ["", "/"] {
+                    let url = format!("{base}{suffix}{slash}");
+                    assert_eq!(repo_name_from_url(&url), Some(name.clone()), "{url}");
+                }
+            }
+        }
+    }
+
+    #[hegel::test]
+    fn prop_repo_name_never_panics_and_is_clean(tc: TestCase) {
+        let url = tc.draw(gs::text());
+        if let Some(name) = repo_name_from_url(&url) {
+            assert_ne!(name, "");
+            assert!(!name.contains('/') && !name.contains(':'), "{name:?}");
+        }
+    }
+
+    #[hegel::test]
+    fn prop_static_entry_is_one_valid_service(tc: TestCase) {
+        let repo = tc.draw(render_name());
+        let app = tc.draw(render_name());
+        let api = tc.draw(gs::optional(render_name()));
+        let service = service_name_for(&repo, &app);
+        let api_service = api.as_deref().map(|api| service_name_for(&repo, api));
+        let entry = static_site_entry(&app, &service, api_service.as_deref());
+        let services = parse_services(&format!("services:\n{entry}"));
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0]["name"].as_str(), Some(service.as_str()));
+        if let Some(api_service) = api_service {
+            let var = env_var(&services[0], "VITE_API_BASE_URL");
+            assert_eq!(
+                var["fromService"]["name"].as_str(),
+                Some(api_service.as_str())
+            );
+        }
+    }
+
+    #[hegel::test]
+    fn prop_docker_entry_is_one_valid_service(tc: TestCase) {
+        let repo = tc.draw(render_name());
+        let app = tc.draw(render_name());
+        let web = tc.draw(gs::optional(render_name()));
+        let service = service_name_for(&repo, &app);
+        let web_service = web.as_deref().map(|web| service_name_for(&repo, web));
+        let entry = docker_service_entry(&app, &service, web_service.as_deref());
+        let services = parse_services(&format!("services:\n{entry}"));
+        assert_eq!(services.len(), 1);
+        assert_eq!(services[0]["name"].as_str(), Some(service.as_str()));
+        if let Some(web_service) = web_service {
+            let var = env_var(&services[0], "ALLOWED_ORIGIN");
+            assert_eq!(
+                var["fromService"]["name"].as_str(),
+                Some(web_service.as_str())
+            );
+        }
+    }
+
+    fn kind(is_static: bool) -> EntryKind<'static> {
+        if is_static {
+            EntryKind::Static { api: None }
+        } else {
+            EntryKind::Docker { web: None }
+        }
+    }
+
+    // Touches the filesystem, so it runs fewer cases (at night too).
+    #[hegel::test(test_cases = 50)]
+    fn prop_append_twice_is_a_no_op(tc: TestCase) {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = dir.path().join("render.yaml");
+        let repo = tc.draw(tiny_name());
+        let app = tc.draw(tiny_name());
+        let kind = kind(tc.draw(gs::booleans()));
+        let first = append_to_render_yaml(&app, &repo, &yaml, kind).unwrap();
+        assert_eq!(first, AppendOutcome::Written);
+        let before = std::fs::read(&yaml).unwrap();
+        let second = append_to_render_yaml(&app, &repo, &yaml, kind).unwrap();
+        assert_eq!(second, AppendOutcome::AlreadyPresent);
+        assert_eq!(std::fs::read(&yaml).unwrap(), before);
+    }
+
+    // Touches the filesystem, so it runs fewer cases (at night too).
+    #[hegel::test(test_cases = 50)]
+    fn prop_append_distinct_apps_keeps_every_service(tc: TestCase) {
+        let dir = tempfile::tempdir().unwrap();
+        let yaml = dir.path().join("render.yaml");
+        let repo = tc.draw(tiny_name());
+        let apps = tc.draw(gs::vecs(tiny_name()).min_size(1).max_size(5).unique(true));
+        let mut previous = String::new();
+        for app in &apps {
+            let kind = kind(tc.draw(gs::booleans()));
+            let outcome = append_to_render_yaml(app, &repo, &yaml, kind).unwrap();
+            assert_eq!(outcome, AppendOutcome::Written, "{app}");
+            let current = std::fs::read_to_string(&yaml).unwrap();
+            assert!(current.starts_with(previous.trim_end()), "{current}");
+            previous = current;
+        }
+        let names: Vec<String> = parse_services(&previous)
+            .iter()
+            .map(|service| service["name"].as_str().unwrap().to_owned())
+            .collect();
+        let expected: Vec<String> = apps
+            .iter()
+            .map(|app| service_name_for(&repo, app))
+            .collect();
+        assert_eq!(names, expected);
     }
 }

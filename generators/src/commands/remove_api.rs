@@ -140,6 +140,8 @@ pub fn without_api_demo(contents: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     const HOME: &str = "import { ApiHello } from '../components/ApiHello'
 
@@ -215,5 +217,47 @@ export function Home() {
 
         remove_api(root).unwrap();
         assert!(root.join("apps/web/src/components/Other.tsx").exists());
+    }
+
+    #[hegel::test]
+    fn prop_without_api_demo_is_idempotent_on_any_text(tc: TestCase) {
+        let text = tc.draw(gs::text());
+        let once = without_api_demo(&text);
+        assert_eq!(without_api_demo(&once), once);
+    }
+
+    #[hegel::test]
+    fn prop_without_api_demo_removes_every_demo_line(tc: TestCase) {
+        let lines = tc.draw(gs::vecs(gs::sampled_from(&[
+            "import { ApiHello } from '../components/ApiHello'",
+            "      <ApiHello />",
+            "",
+            "  <h1>Home</h1>",
+        ])));
+        let mut contents = lines.join("\n");
+        if tc.draw(gs::booleans()) {
+            contents.push('\n');
+        }
+        let updated = without_api_demo(&contents);
+        for line in updated.lines() {
+            let line = line.trim();
+            assert!(
+                !line.starts_with("import { ApiHello }") && line != "<ApiHello />",
+                "{updated:?}"
+            );
+        }
+        assert_eq!(without_api_demo(&updated), updated);
+        // Only one direction: removing an unterminated last line can leave the
+        // newline that separated it from a kept blank line as the file's end
+        // (see `removing_the_unterminated_last_line_keeps_its_separator`).
+        if contents.ends_with('\n') {
+            assert!(updated.ends_with('\n'), "{updated:?}");
+        }
+    }
+
+    #[test]
+    fn removing_the_unterminated_last_line_keeps_its_separator() {
+        let contents = "  <h1>Home</h1>\n\nimport { ApiHello } from '../components/ApiHello'";
+        assert_eq!(without_api_demo(contents), "  <h1>Home</h1>\n");
     }
 }

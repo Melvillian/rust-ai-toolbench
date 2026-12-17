@@ -16,6 +16,7 @@ Rust monorepo (Cargo workspace, edition 2024) with a React frontend. Rust stable
 - `cargo dev` starts Vite (:5173) and the API (:8080) if present. `cargo start` runs production builds locally.
 - `cargo build-all`, `cargo test-all`, `cargo typecheck`, and `cargo lint-check` cover Rust and React. `cargo lint` applies fixes.
 - For Rust tests alone, run `cargo test --workspace`. For Vitest in `apps/web`, use `bun run test`, never `bun test`.
+- Property tests (Hegel) are the `prop_*` tests: `env -u CI cargo test --workspace prop_`. Conventions and failure triage: [packages/CLAUDE.md](packages/CLAUDE.md#property-tests).
 
 See [xtask/CLAUDE.md](xtask/CLAUDE.md) for all [Cargo aliases](.cargo/config.toml), including individual apps, preview, and Docker.
 

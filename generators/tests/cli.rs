@@ -44,7 +44,7 @@ fn render_deploy_writes_dockerfile_and_render_yaml() {
     assert!(dockerfile.contains("--package foo"));
 
     let yaml = std::fs::read_to_string(repo.path().join("render.yaml")).unwrap();
-    assert!(yaml.contains(&format!("name: {repo_name}-foo")));
+    assert!(yaml.contains(&format!("name: \"{repo_name}-foo\"")));
     assert!(yaml.contains("dockerfilePath: apps/foo/Dockerfile"));
 
     let stdout = String::from_utf8_lossy(&out.stdout);
@@ -72,7 +72,7 @@ fn render_deploy_names_services_after_the_origin_remote() {
     generate(repo.path(), &["foo"]);
 
     let yaml = std::fs::read_to_string(repo.path().join("render.yaml")).unwrap();
-    assert!(yaml.contains("name: real-repo-foo"), "{yaml}");
+    assert!(yaml.contains(r#"name: "real-repo-foo""#), "{yaml}");
     assert!(!yaml.contains(&dir_name(repo.path())), "{yaml}");
 }
 
@@ -128,7 +128,7 @@ fn render_deploy_wires_web_and_api_to_each_other() {
     let yaml = std::fs::read_to_string(repo.path().join("render.yaml")).unwrap();
     let own = |name: &str| {
         yaml.lines()
-            .filter(|l| *l == format!("    name: {name}"))
+            .filter(|l| *l == format!("    name: \"{name}\""))
             .count()
     };
     assert_eq!(own("shop-api"), 1, "{yaml}");

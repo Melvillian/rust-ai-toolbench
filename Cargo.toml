@@ -51,6 +51,7 @@ chrono = { version = "0.4", features = ["serde", "clock"] }
 wiremock = "0.6"
 http-body-util = "0.1"
 tempfile = "3"
+hegeltest = "0.54"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

@@ -1,5 +1,11 @@
 //! Small helpers that reproduce JavaScript number semantics so the formatters
-//! produce byte-for-byte the same output as the original TypeScript library.
+//! produce the same output as the original TypeScript library, except where a
+//! property test showed the original was wrong. The port deliberately differs
+//! in three places: `round_to` returns its input instead of NaN when the
+//! rounding overflows, and snaps to the nearest `f64` so it no longer drifts
+//! by one ulp; `format_unit` rolls a value that rounds up to the next unit's
+//! scale over to that unit (`1KB`, not `1000B`); and `format_unit` formats
+//! negative values by magnitude with a leading `-` (`-5s`, not `-5000ms`).
 
 /// Formats an `f64` the way JavaScript's `String(n)` does for ordinary values:
 /// integers print without a fractional part (`1000`, not `1000.0`), non-integers

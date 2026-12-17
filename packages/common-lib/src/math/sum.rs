@@ -25,6 +25,8 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::sum;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn empty_is_zero() {
@@ -55,5 +57,16 @@ mod tests {
     #[test]
     fn negative_values() {
         assert_eq!(sum(&[1.0, -2.0, 3.0, -4.0, 5.0, -6.0, 7.0]), 4.0);
+    }
+
+    #[hegel::test]
+    fn prop_matches_exact_integer_sum(tc: TestCase) {
+        let ints = tc.draw(gs::vecs(gs::integers::<i32>()).max_size(1000));
+        let floats: Vec<f64> = ints.iter().map(|&n| f64::from(n)).collect();
+        let exact: i64 = ints.iter().map(|&n| i64::from(n)).sum();
+        // At most 1000 * 2^31 < 2^53, so the cast is exact.
+        #[allow(clippy::cast_precision_loss)]
+        let expected = exact as f64;
+        assert_eq!(sum(&floats), expected);
     }
 }

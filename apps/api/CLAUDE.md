@@ -23,7 +23,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 ## Commands
 
 - `cargo run -p api` - Run the server
-- `cargo test -p api` - Run the route tests in `src/app.rs`
+- `cargo test -p api` - Run the route tests and `parse_allowed_origins` property tests (`prop_*`) in `src/app.rs`
 - `cargo xtask dev-api` - Run the server with auto-reload (root workspace alias)
 - `cargo docker-build-api` (`docker buildx build --platform linux/amd64 --load -t rust-ai-toolbench-api -f apps/api/Dockerfile .`) - Build the production image for Render's platform (from the repo root)
 
@@ -36,6 +36,7 @@ axum HTTP API server. Routes live in `src/app.rs` (a runtime-agnostic `create_ap
 - **chrono** - RFC 3339 timestamp for `/health`
 - **tracing** / **tracing-subscriber** - Structured logging
 - **dotenvy** - `.env` loading
+- Dev: **tower** / **http-body-util** (route tests), **hegeltest** (lib `hegel`, property tests)
 - **common-lib** (workspace) - `get_env` helper
 - dev: **tower** (`oneshot`), **http-body-util** (collecting response bodies)
 

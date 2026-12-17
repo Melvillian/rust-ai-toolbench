@@ -21,6 +21,9 @@ mod tests {
     #![allow(clippy::float_cmp)]
 
     use super::cumulative_distribution;
+    use crate::math::normalize_distribution::normalize_distribution;
+    use hegel::TestCase;
+    use hegel::generators as gs;
 
     #[test]
     fn accumulates_normalised_values() {
@@ -41,5 +44,26 @@ mod tests {
         let out = cumulative_distribution(&[3.0, 1.0, 4.0, 1.0, 5.0, 9.0, 2.0]);
         assert!(out.windows(2).all(|w| w[0] <= w[1]));
         assert!((out[out.len() - 1] - 1.0).abs() < 1e-12);
+    }
+
+    #[hegel::test]
+    fn prop_is_running_sum_of_normalised(tc: TestCase) {
+        let positive = gs::floats::<f64>().min_value(1e-6).max_value(1e6);
+        let values = tc.draw(gs::vecs(positive).min_size(1).max_size(64));
+        let out = cumulative_distribution(&values);
+        assert_eq!(out.len(), values.len());
+        assert!(out.windows(2).all(|pair| pair[0] <= pair[1]), "{out:?}");
+        assert!((out[out.len() - 1] - 1.0).abs() <= 1e-9, "{out:?}");
+        let normalised = normalize_distribution(&values);
+        for (i, entry) in out.iter().enumerate() {
+            let running: f64 = normalised[..=i].iter().sum();
+            assert!((entry - running).abs() <= 1e-9, "entry {i} of {out:?}");
+        }
+    }
+
+    #[hegel::test]
+    fn prop_never_panics(tc: TestCase) {
+        let values = tc.draw(gs::vecs(gs::floats::<f64>()).max_size(64));
+        assert_eq!(cumulative_distribution(&values).len(), values.len());
     }
 }

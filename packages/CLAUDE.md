@@ -13,6 +13,23 @@ Every crate under `packages/` MUST:
 5. Prefer no default async-runtime dependency so the crate stays usable from any runtime (or none) — gate runtime-specific helpers behind a feature (see `common-lib`'s `tokio` feature). The React frontend (`apps/web`) is TypeScript and does not consume these crates; it talks to them only through `apps/api`.
 6. Have a `CLAUDE.md` describing its purpose, commands, and dependencies.
 
+## Property tests
+
+New or changed pure logic gets a [Hegel](https://hegel.dev/) property test (`hegeltest` dev-dependency, lib name `hegel`). The `hegel` skill (`.claude/skills/hegel/`) explains how to choose properties; where it and this section differ, this section wins.
+
+- Name them `prop_*` and put them in the file's existing `#[cfg(test)] mod tests` (no new `tests/` files). Import `use hegel::TestCase;` and `use hegel::generators as gs;`. One property per test.
+- Never raise `test_cases` in the attribute; lower it (`test_cases = 50`) only for properties that touch the filesystem.
+- Case counts: PR CI (`CI=true`) runs 100 deterministic cases per property; the nightly `property-tests` workflow runs 5,000 with a fresh seed. That nightly run is how the skill's "thousands of cases per property" is met.
+- Pin a counterexample with `#[hegel::explicit_test_case(name = value)]` below `#[hegel::test]`, using the names Hegel printed; literals need a type suffix (`310_u32`, `1.0_f64`). If the attribute cannot express the value, add a plain `#[test]`. Never commit `#[hegel::reproduce_failure(...)]`: it stops replaying after a Hegel upgrade.
+
+When a property fails (locally or in the nightly issue), triage it as the skill's `techniques/triage.md` says. A property that fails locally on untouched code is a finding, not flakiness: local runs use a random seed. In this repo also:
+
+- Code wrong: pin the shrunk counterexample as above.
+- Test wrong: say in the commit message what the wrong assumption was.
+- Never loosen a property, add a tolerance, or narrow a generator without a comment beside it giving the reason.
+
+Run them with `env -u CI cargo test --workspace prop_`; the deep run is `env -u CI HEGEL_TEST_CASES=5000 cargo test --workspace prop_`. Unset `CI` locally, or Hegel switches to its fixed-seed CI profile. Local runs write a failure database to `<package>/.hegel/` (git-ignored).
+
 ## Verification before considering a new package done
 
 ```bash

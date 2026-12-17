@@ -10,3 +10,5 @@ coverage
 claude-setup.tar.gz
 node_modules
 **/node_modules
+.hegel
+**/.hegel
