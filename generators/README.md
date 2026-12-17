@@ -10,7 +10,7 @@ This directory contains project generators for quickly scaffolding common projec
 cargo run -p generators -- <generator-name> [options]
 ```
 
-The expected way to use the `render-deploy` generator is via Claude Code:
+The expected way to use the `render-deploy` generator is through a coding agent, with the `generate-render-deploy` skill (`.agents/skills/generate-render-deploy`). Ask it to deploy an app to Render; in Claude Code you can also run:
 
 ```claude
 /generate-render-deploy <app-name>

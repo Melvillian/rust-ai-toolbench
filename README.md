@@ -21,7 +21,7 @@ The cargo commands install the web app's dependencies (`bun install --frozen-loc
 - Cargo workspace with shared dependency versions and shared lints (clippy pedantic, `-D warnings`)
 - Rust 2024 edition
 - React 19 + TypeScript SPA (`apps/web`) built with Vite, with React Router and Tailwind CSS v4, deployed as a Render static site. **React is the default frontend library for this template.**
-- Two first-class deploy shapes: a **static site only** (free on Render — `cargo run -p generators -- remove-api` drops the api) or a **static site + api**. Claude Code deploys either end to end with `/generate-render-deploy web`, creating the Render Blueprint from the CLI
+- Two first-class deploy shapes: a **static site only** (free on Render — `cargo run -p generators -- remove-api` drops the api) or a **static site + api**. Your coding agent (Claude Code, Codex, …) deploys either end to end with the `generate-render-deploy` skill (`/generate-render-deploy web` in Claude Code), creating the Render Blueprint from the CLI
 - Single-command dev (`cargo dev`) and prod-build (`cargo start`) full-stack flows
 - axum for the API server, tested without sockets via `tower::ServiceExt::oneshot`
 - clap CLI

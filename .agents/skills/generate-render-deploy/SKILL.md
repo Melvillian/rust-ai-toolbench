@@ -1,18 +1,19 @@
 ---
-description: Deploy an app in apps/ to Render — a static site only (free), or a static site + api — generating render.yaml and creating the Blueprint with the Render CLI
-arguments:
-  - name: app-name
-    description: Name of the app directory under apps/ (e.g. web)
-    required: true
+name: generate-render-deploy
+description: Deploy an app in apps/ to Render end to end — a static site only (free), or a static site + api. Picks the shape, generates render.yaml with the generators CLI, creates the Blueprint with the Render CLI, and watches the deploy until it is live. Use when the user asks to deploy, ship, or host an app from this repo on Render.
 ---
 
-Deploy the app `apps/$ARGUMENTS` to Render. You (the coding agent) do every
-step, including creating the Blueprint; the user only gives the go-ahead before
-`render ea blueprints create` and before `approve` (step 5).
+# Deploy an app to Render
+
+Deploy the app `apps/<app>` to Render, where `<app>` is the app directory the
+user named (for example `web` or `api`). If they didn't name one, ask. You (the
+coding agent) do every step, including creating the Blueprint; the user only
+gives the go-ahead before `render ea blueprints create` and before `approve`
+(step 5).
 
 ## Steps
 
-1. First, verify that `apps/$ARGUMENTS` exists: a Rust app must be a workspace member in the root `Cargo.toml`; a frontend app must be a bun project (`package.json` + `bun.lock`, with a `build` script writing `dist/`). If neither, stop and tell the user.
+1. First, verify that `apps/<app>` exists: a Rust app must be a workspace member in the root `Cargo.toml`; a frontend app must be a bun project (`package.json` + `bun.lock`, with a `build` script writing `dist/`). If neither, stop and tell the user.
 
 2. **Pick the shape.** Read the `render-deploys` skill ("The template's two
    shapes" and "Decision: static site vs web service") and run its heuristic
@@ -32,7 +33,7 @@ step, including creating the Blueprint; the user only gives the go-ahead before
 
    ```
    cargo run -p generators -- remove-api        # only if apps/api still exists
-   cargo run -p generators -- render-deploy $ARGUMENTS --static
+   cargo run -p generators -- render-deploy <app> --static
    ```
 
    After `remove-api`, do the next steps it prints (update `Cargo.lock`, run
@@ -53,7 +54,7 @@ step, including creating the Blueprint; the user only gives the go-ahead before
    **A single Docker web service** (an app that is its own server):
 
    ```
-   cargo run -p generators -- render-deploy $ARGUMENTS
+   cargo run -p generators -- render-deploy <app>
    ```
 
 4. Verify the generated files:

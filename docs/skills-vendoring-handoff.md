@@ -35,7 +35,7 @@ Claude Code's docs say a symlinked `.claude/skills/<name>` works, but are silent
 
 Git stores the link as a symlink. Windows checkouts need `core.symlinks=true` (and Developer Mode) to get a real link.
 
-`.claude/commands/` is Claude-only. Codex has no project-level equivalent, so anything there that other agents should use belongs in a skill instead.
+`.claude/commands/` is Claude-only, and Codex has no project-level equivalent. The repo's one command, `generate-render-deploy`, was converted into a skill in `.agents/skills` for that reason. Put new agent workflows in skills, not commands.
 
 ## Design
 

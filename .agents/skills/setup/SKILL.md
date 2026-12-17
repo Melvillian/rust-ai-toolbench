@@ -115,7 +115,7 @@ If everything passed, tell the user they're good to go and remind them of the ke
 - `cargo start` — Build everything, then run the prod builds: web preview (:4173), plus the api (:8080) if the project has one
 - `cargo dev-cli -- hello` — Run the CLI
 - `cargo docker-build-api` / `cargo docker-start-api` — build and run the API in Docker (api projects only)
-- `/generate-render-deploy web` — deploy to Render (the agent creates the Blueprint with the Render CLI)
+- Ask the agent to deploy `web` to Render (the `generate-render-deploy` skill; `/generate-render-deploy web` in Claude Code). The agent creates the Blueprint with the Render CLI.
 - `cargo test-all` — Run all tests (Rust + web)
 - `cargo lint` — Lint and fix
 

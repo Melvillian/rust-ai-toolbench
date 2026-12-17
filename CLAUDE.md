@@ -28,7 +28,7 @@ Third-party skills (currently `hegel` and `hegel-review`) are vendored by `cargo
 
 ## Render
 
-Read the [render-deploys skill](.agents/skills/render-deploys/SKILL.md) before any Render work. Use the Render CLI only and verify the workspace first. Always create Blueprints with `--branch main`. Ask the user before `create`, then show the plan and ask again before `approve` because services may incur charges. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
+Read the [render-deploys skill](.agents/skills/render-deploys/SKILL.md) before any Render work. To deploy an app, follow the [generate-render-deploy skill](.agents/skills/generate-render-deploy/SKILL.md). Use the Render CLI only and verify the workspace first. Always create Blueprints with `--branch main`. Ask the user before `create`, then show the plan and ask again before `approve` because services may incur charges. Only the user may delete Blueprints or services. Never delete them or suggest delegating deletion to an agent.
 
 ## Claude API
 

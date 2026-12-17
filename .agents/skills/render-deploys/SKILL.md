@@ -73,7 +73,7 @@ call `/api/*`, run `remove-api` and deploy shape 1.
 
 ## Generating the config
 
-Both entry types go through the generator (see `/generate-render-deploy`):
+Both entry types go through the generator (see the `generate-render-deploy` skill):
 
 - **Static site** (`--static`): appends a `runtime: static` entry to
   `render.yaml` (no Dockerfile) with an SPA fallback rewrite. `--api <app>`
