@@ -21,7 +21,7 @@ Internet (HTTPS) → Render SSL Termination → Docker Container (HTTP:80) → a
 
 ### 1. Blueprint setup (done by the coding agent)
 
-Ask Claude Code to deploy, or run `/generate-render-deploy api`. The agent
+Ask your coding agent to deploy `api` (the `generate-render-deploy` skill; in Claude Code, `/generate-render-deploy api`). The agent
 generates the `render.yaml` entries, gets them onto `main`, and creates and
 approves the Blueprint with the Render CLI (`render ea blueprints create
 --branch main` / `approve`), asking you before each of those two commands.

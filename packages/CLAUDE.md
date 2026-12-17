@@ -15,7 +15,7 @@ Every crate under `packages/` MUST:
 
 ## Property tests
 
-New or changed pure logic gets a [Hegel](https://hegel.dev/) property test (`hegeltest` dev-dependency, lib name `hegel`). The `hegel` skill (`.claude/skills/hegel/`) explains how to choose properties; where it and this section differ, this section wins.
+New or changed pure logic gets a [Hegel](https://hegel.dev/) property test (`hegeltest` dev-dependency, lib name `hegel`). The `hegel` skill (`.agents/skills/hegel/`) explains how to choose properties; where it and this section differ, this section wins.
 
 - Name them `prop_*` and put them in the file's existing `#[cfg(test)] mod tests` (no new `tests/` files). Import `use hegel::TestCase;` and `use hegel::generators as gs;`. One property per test.
 - Never raise `test_cases` in the attribute; lower it (`test_cases = 50`) only for properties that touch the filesystem.

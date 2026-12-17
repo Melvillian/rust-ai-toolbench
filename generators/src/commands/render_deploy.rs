@@ -124,8 +124,8 @@ pub fn run(args: &RenderDeployArgs) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Printed after generating. The generator is run by a coding agent (via
-/// `/generate-render-deploy`), and the agent carries these steps out itself.
+/// Printed after generating. The generator is run by a coding agent (via the
+/// `generate-render-deploy` skill), and the agent carries these steps out itself.
 pub const NEXT_STEPS: &str = "
 Next steps for the coding agent (do these yourself; do not hand them to the user):
 1. Generate every app's entry first (e.g. the api and the web app), then validate:

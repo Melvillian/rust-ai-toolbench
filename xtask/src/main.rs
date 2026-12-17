@@ -68,6 +68,8 @@ enum Task {
     LintCheck,
     /// clippy --fix + rustfmt + oxlint --fix/prettier --write
     Lint,
+    /// Vendor the agent skills pinned in [workspace.metadata.skills] into .agents/skills
+    Skills,
 }
 
 fn workspace_root() -> anyhow::Result<PathBuf> {
@@ -257,5 +259,6 @@ async fn main() -> anyhow::Result<()> {
         }
         Task::LintCheck => run_all(&lint_check_specs(&root)?).await,
         Task::Lint => run_all(&lint_specs(&root)?).await,
+        Task::Skills => xtask::skills::vendor(&root),
     }
 }

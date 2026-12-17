@@ -53,6 +53,11 @@ http-body-util = "0.1"
 tempfile = "3"
 hegeltest = "0.54"
 
+# Agent skills vendored into .agents/skills by `cargo xtask skills`.
+[workspace.metadata.skills]
+hegel = { git = "https://github.com/hegeldev/hegel-skill", rev = "88dc42e0751539d8c68208a8210f70f34f3e275d", path = "skills/hegel", license = "LICENSE" }
+hegel-review = { git = "https://github.com/hegeldev/hegel-skill", rev = "88dc42e0751539d8c68208a8210f70f34f3e275d", path = "skills/hegel-review", license = "LICENSE" }
+
 [workspace.lints.rust]
 unsafe_code = "forbid"
 missing_debug_implementations = "warn"

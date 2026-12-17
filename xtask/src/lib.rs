@@ -5,4 +5,5 @@
 pub mod api;
 pub mod preview;
 pub mod process;
+pub mod skills;
 pub mod web;
